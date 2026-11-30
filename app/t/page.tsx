@@ -1,3 +1,5 @@
+import { badgeState } from "@/lib/badgeData";
+import { StreakCard } from "@/components/StreakCard";
 import Link from "next/link";
 import { CalendarPlus } from "lucide-react";
 import { getTrainer, listBookings, listTimeOff, requireRole } from "@/lib/data";
@@ -63,10 +65,13 @@ export default async function TrainerHome() {
   const visits = [...grouped.values()].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "pickup" ? -1 : 1));
   const infoLink = (b: Booking) => <Link prefetch={false} href={`/t/dogs/${b.id}`} className="btn-ghost h-10 min-h-0 shrink-0 px-3 text-body"><Info size={16} />Info</Link>;
 
+  // Streaks and badges (migration 073): nothing shows until it is switched on, or if the trainer folded it away
+  const streakState = isDemo() ? null : await badgeState(t.id, { skipHidden: true });
   return (
     <>
       <TodayVisits visits={visits} today={today} />
       <TrainerTodo today={todayList} forms={todo} />
+      {streakState && <StreakCard s={streakState} />}
       <div className="rounded-[28px] bg-mint p-5 md:p-7" data-tour="week">
         <p className="text-body text-ink-soft">{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</p>
         <h1 className="mt-1 text-h1 font-extrabold leading-tight md:text-display">Hi {first}</h1>

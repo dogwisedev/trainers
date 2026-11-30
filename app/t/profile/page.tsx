@@ -43,6 +43,7 @@ export default async function TrainerProfile() {
       </div>
       <p className="mt-3 text-small text-ink-faint">Need your capacity, range or programs changed? Message the Dogwise team.</p>
       <Section title="Your details"><TrainerForm t={t} admin={false} /></Section>
+      <Section title="Streaks and badges"><Link prefetch={false} href="/t/badges" className="panel flex min-h-[52px] items-center justify-between p-4 font-semibold">Your badges, how they work, and how to turn them off<span aria-hidden>›</span></Link></Section>
       <Section title="Appearance"><div className="panel p-4"><ThemeToggle /></div></Section>
       <Section title="Password" className="scroll-mt-20"><div id="password" className="panel p-4"><PasswordForm /></div></Section>
       <div className="mt-6 flex justify-center pb-4"><SignOutButton className="btn-ghost w-full max-w-xs justify-center" /></div>

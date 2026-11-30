@@ -17,7 +17,7 @@ export default async function TrainerLayout({ children }: { children: React.Reac
       { href: "/t", label: "Today", icon: "home", also: ["/t/calendar", "/t/dogs"] },
       { href: "/t/chats", label: "Chats", icon: "messages", badge: unread, also: ["/t/messages"] },
       { href: "/t/reports", label: "Forms", icon: "reports", badge: formsDue },
-      { href: "/t/profile", label: "Me", icon: "profile", also: ["/t/pay", "/t/past", "/t/followup", "/t/followups"] }
+      { href: "/t/profile", label: "Me", icon: "profile", also: ["/t/pay", "/t/past", "/t/followup", "/t/followups", "/t/badges"] }
     ]}><TrainerTour />{children}</Shell>
   );
 }

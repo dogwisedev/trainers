@@ -390,3 +390,12 @@ Photos and videos added on a weekly health check are called **Snout to tail** an
 - **Dates on these payslips** (Payslips, above the list): the Submitted and Paid dates printed on that pay run's payslips. The paid date is the run's paid date everywhere; the submitted date only changes what the payslip says (`pay_runs.shown_submit_date`), never which run it is.
 - A message from the office says who wrote it: "Anita, Dogwise team" (first name from their profile; a profile with no real name stays "Dogwise team"). Chats (the database stamps it), the trainer's team thread, office check-ins and scheduled messages. The app's own automatic posts stay "Dogwise team".
 - A trainer added to a chat for the follow-ups now has that chat in their Chats list (it only opened from the notification before).
+
+## Trainer streaks and badges (migration 073)
+Approved 28 Nov 2026. Trainers see how they're doing as a game, never as a grade: no red bars, no ranking, nothing taken away.
+- **Where:** one card on Today, under the day's work (`components/StreakCard.tsx`), and a Badges page under Me (`/t/badges`). No new tab.
+- **Streaks:** per dog (per chat), one update a day in the dog's chat; a message counts. A missed day can be saved once a week per dog by a photo or video with a few words the next day. Days with no dogs pause a streak (`lib/badges.ts`, pure and tested).
+- **Badges:** 26, each Bronze to Platinum with levels several times apart, and 12 hidden ones. They count days and finished things, never single photos. The film each name plays on is shown under it. What each counts: `lib/badgeData.ts`.
+- **No backlog:** everything counts from the day migration 073 was run (`app_state.badges_from`). The exception is time with Dogwise: an admin sets **Started with Dogwise** on the trainer's page.
+- **The data:** the 10-minute job writes one row per dog in care for today and yesterday (`trainer_dog_days`); levels reached are kept in `trainer_badges`. The office's own numbers (Pulse) are untouched: a saved streak is still a missed day there.
+- **Turning it down:** on the Badges page a trainer can stop the "new badge" card, or hide streaks and badges altogether. The app sends no notification about badges.

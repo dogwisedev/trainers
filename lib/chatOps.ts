@@ -1,3 +1,4 @@
+import { rollBadgeDays } from "./badgeData";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import "server-only";
 import { serviceClient } from "./supabase";
@@ -60,6 +61,8 @@ export async function runChatChecks(now = new Date()) {
   await moveChecks(now).catch(() => null);
   // Assign or Ask: offers past their deadline (no reply = no, re-match), and a trainer silent on two offers → Pedro
   await askChecks(now).catch(() => null);
+  // Streaks and badges: today's and yesterday's row for every dog in care (lib/badgeData.ts)
+  await rollBadgeDays(now).catch(() => null);
   const autoClose = (process.env.CHAT_AUTO_CLOSE || "").trim().toLowerCase() !== "off";
   const sb = serviceClient();
   const { data: chatRows } = await sb.from("chats").select("*").eq("status", "open");

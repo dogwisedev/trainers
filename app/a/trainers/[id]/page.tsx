@@ -1,3 +1,4 @@
+import { StartedOn } from "@/components/BadgeControls";
 import Link from "next/link";
 import { pickedUp } from "@/lib/moveRules";
 import { isDemo, serviceClient } from "@/lib/supabase";
@@ -95,6 +96,7 @@ export default async function TrainerDetail({ params, searchParams }: { params: 
         </section>
       )}
 
+      {!isDemo() && <StartedOn trainerId={t.id} value={(t as { started_on?: string | null }).started_on || null} />}
       <Section title="Dogs" action={<Link prefetch={false} href={`/a/bookings/new?trainer=${id}`} className="btn-mint h-10 min-h-0 px-3 text-body"><CalendarPlus size={16} />Book a dog</Link>}>
         {upcoming.length ? (
           <ul className="panel divide-y divide-line">
