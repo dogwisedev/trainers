@@ -62,3 +62,7 @@ p { text-wrap: pretty; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* December (components/Festive.tsx): things that only show while html[data-festive] is set */
+.festive-only { display: none; }
+[data-festive] .festive-only { display: block; }

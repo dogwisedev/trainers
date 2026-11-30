@@ -34,7 +34,7 @@ export default async function ToDo() {
           <Link prefetch={false} href="/a/bookings/new" className="btn-ink h-10 min-h-0 shrink-0 px-3.5 text-body"><Plus size={17} />Book a dog</Link>
         </div>
       </div>
-      <div className="mt-4"><MovesStrip moves={moves} title="Today" today /></div>
+      <div className="mt-4" data-visitor><MovesStrip moves={moves} title="Today" today /></div>
       {!total && <div className="mt-6"><Empty title="All done.">New things show up here as they happen: clients waiting, forms to check, vaccines, payslips.</Empty></div>}
       {!isDemo() && <TowerStrip risk={todo.items.filter((i) => i.decision || /needs a person now/.test(i.text)).length} />}
       <TodoList items={todo.items} late={todo.late} beforeApp={todo.beforeApp} canQuiet={canQuiet(v.email)} pocs={todo.pocs} />

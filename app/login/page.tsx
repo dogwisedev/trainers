@@ -6,6 +6,7 @@ import { listTrainers } from "@/lib/data";
 import { LoginForm } from "./LoginForm";
 import { HashSignIn } from "./HashSignIn";
 import { BrandLogo } from "@/components/BrandLogo";
+import { FestiveHat } from "@/components/FestiveBits";
 
 // Sign in, for everyone: dog owners, trainers, the Dogwise team and sales.
 export default async function Login({ searchParams }: { searchParams: { error?: string; detail?: string } }) {
@@ -30,8 +31,12 @@ export default async function Login({ searchParams }: { searchParams: { error?: 
           </ul>
         </div>
         <div className="relative">
-          <div aria-hidden className="pointer-events-none absolute -right-10 -top-28 hidden h-56 w-56 overflow-hidden rounded-full bg-[radial-gradient(circle_at_40%_35%,#fff,#ece3ff_60%,#dccdff)] md:block">
-            <Image src="/hero-dog.png" alt="" width={260} height={260} className="absolute bottom-0 left-1/2 h-[92%] w-auto -translate-x-1/2" />
+          <div aria-hidden className="pointer-events-none absolute -right-10 -top-28 hidden h-56 w-56 md:block">
+            <div className="absolute inset-0 overflow-hidden rounded-full bg-[radial-gradient(circle_at_40%_35%,#fff,#ece3ff_60%,#dccdff)]">
+              <Image src="/hero-dog.png" alt="" width={260} height={260} className="absolute bottom-0 left-1/2 h-[92%] w-auto -translate-x-1/2" />
+            </div>
+            {/* December: the hat sits on the dog's head (outside the circle, so its top isn't cut off) */}
+            <FestiveHat className="left-[35px] top-[-8px] z-10 w-12 origin-[46%_74%] -rotate-[9deg]" />
           </div>
           <HashSignIn />
           {searchParams.error && (
@@ -44,7 +49,7 @@ export default async function Login({ searchParams }: { searchParams: { error?: 
               {searchParams.detail && <p className="mt-1 text-caption text-ink-faint">{searchParams.detail}</p>}
             </div>
           )}
-          <div className="relative rounded-[28px] border border-line bg-white p-6 shadow-[0_30px_60px_-30px_rgba(40,24,112,.35)] md:p-8">
+          <div data-visitor="left" className="relative rounded-[28px] border border-line bg-white p-6 shadow-[0_30px_60px_-30px_rgba(40,24,112,.35)] md:p-8">
             <h2 className="text-h2 font-extrabold">Sign in</h2>
             <p className="mb-5 mt-1 text-body text-ink-soft">With the email you gave Dogwise.</p>
             <LoginForm demo={demo} trainers={trainers} />
