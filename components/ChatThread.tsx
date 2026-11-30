@@ -265,7 +265,17 @@ export function ChatThread(p: { chatId: string; me: Me; initial: ChatMsg[]; hasM
       const resume = !!t.session;
       if (!t.session) {
         t.stage = "start";
-        const r = await fetch("/api/chat/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId, name: t.name, type: t.type, size: t.blob!.size }) });
+        // Three tries, a moment apart: a blip in the signal at this instant used to fail the whole upload with the browser's
+        // own "Failed to fetch" (7 of the 8 failures in November were exactly that, on files as small as 0.3 MB)
+        let r: Response | null = null, why = "";
+        for (let go = 0; go < 3 && !r; go++) {
+          try {
+            const x = await fetch("/api/chat/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId, name: t.name, type: t.type, size: t.blob!.size }) });
+            if (x.status >= 500 && go < 2) why = String(x.status); else r = x;
+          } catch (e) { why = (e as Error).message; }
+          if (!r) { patch(t.key, { note: "Connecting…" }); await new Promise((ok) => setTimeout(ok, 1500 * (go + 1))); }
+        }
+        if (!r) return fail("start", "Couldn't reach Dogwise to start the upload. Check your signal, then tap Try again.", why);
         const d = await r.json().catch(() => ({}));
         if (!r.ok) return fail("start", d.message || `Couldn't start the upload (${r.status}). Check your signal and try again.`, `${r.status} ${d.message || ""}`);
         if (d.folderUrl) setFolder(d.folderUrl);
@@ -299,7 +309,9 @@ export function ChatThread(p: { chatId: string; me: Me; initial: ChatMsg[]; hasM
       queue(mk("media", null, [{ id, name: t.name!, kind, size: t.blob!.size }]));
     } catch (e) {
       const msg = (e as Error).message;
-      fail(t.stage, navigator.onLine ? msg : "No signal. Tap Try again when you're back online: it carries on from where it stopped.", msg);
+      // The browser's own words for a dropped connection mean nothing to a trainer: say what happened and what to do
+      const dropped = /failed to fetch|load failed|networkerror|network request failed/i.test(msg);
+      fail(t.stage, !navigator.onLine ? "No signal. Tap Try again when you're back online: it carries on from where it stopped." : dropped ? "The connection dropped for a moment. Tap Try again: it carries on from where it stopped." : msg, msg);
     }
   };
   const attach = (files: FileList | null) => {
