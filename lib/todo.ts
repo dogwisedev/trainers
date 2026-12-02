@@ -15,6 +15,7 @@ import { notAProgram, programFor } from "./programs";
 import { dayName, historyLines, openNudges, suggestCheckIn, type ChaseInfo, type Nudge, type NudgeKind } from "./nudges";
 import { quoConfigured, toE164 } from "./quo";
 import { ruleNeeds } from "./clientNeeds";
+import { Extension, extStatus } from "./extensions";
 
 // The admin "To do" list: everything that needs a person, in one place, most urgent first.
 // Sources: open incidents (chats, forms, bookings, HubSpot, before training), forms sent in for review,
@@ -337,6 +338,27 @@ async function buildTodoUncached(): Promise<TodoData> {
       items.push({ key: `program:${b.id}`, group: b.start_date <= addDays(today, 7) ? "now" : "week", tone: "biscuit", icon: "dog", poc: pocOf(b.trainer_id),
         text: `Set the program for ${b.dog_name || "the dog"}`, detail: `${b.client_name}: booked as "${b.program || "no program"}". Pick one of the 7 programs so training materials go out.`,
         dogHref: `/a/dogs/${b.id}`, primary: { label: "Set program", href: `/a/dogs/${b.id}#program` } });
+    }
+  }
+
+  // ── Extensions waiting on a person (migration 074): typed into HubSpot with no word on the price or whether it's paid; or
+  //    a payment link that has sat unpaid for 3 days, or with the dog going home within 2 ──
+  {
+    const { data: ex, error: xErr } = await sb.from("booking_extensions").select("*, bookings!inner(id, dog_name, client_name, trainer_id, status, end_date, trainers(name))")
+      .or("charge.is.null,charge.eq.link").gte("created_at", new Date(Date.now() - 120 * 864e5).toISOString()).limit(300);
+    type X = Extension & { price: number | string | null; paid_amount: number | string | null; bookings: { id: string; dog_name: string | null; client_name: string; trainer_id: string | null; status: string; end_date: string; trainers: { name: string } | null } };
+    if (!xErr) for (const r of (ex || []) as unknown as X[]) {
+      const b = r.bookings, x = { ...r, price: r.price == null ? null : Number(r.price), paid_amount: Number(r.paid_amount) || 0 }, st = extStatus(x);
+      if (!b || b.status === "cancelled" || st === "paid" || st === "free") continue;
+      const dog = b.dog_name || "the dog", who = `${b.client_name}${b.trainers?.name ? ` with ${b.trainers.name}` : ""}`, span = `${short(x.from_date)} to ${short(x.to_date)}`;
+      const base = { dogHref: `/a/dogs/${b.id}`, poc: pocOf(b.trainer_id), icon: "money" as const, since: x.created_at };
+      if (st === "needs_price") items.push({ ...base, key: `ext:${x.id}`, group: "now", tone: "biscuit", text: `${dog}: ${x.days} extra day${x.days === 1 ? "" : "s"} need a price`,
+        detail: `${who}. The stay was made longer in HubSpot (${span}). Set what the client pays and how, or mark it pro bono.`, primary: { label: "Set price", href: `/a/dogs/${b.id}#extensions` } });
+      else if (st === "check") items.push({ ...base, key: `ext:${x.id}`, group: "now", tone: "biscuit", text: `${dog}: is the $${Number(x.price).toLocaleString("en-US")} extension paid?`,
+        detail: `${who}. ${x.days} extra day${x.days === 1 ? "" : "s"} (${span}), with the price typed in HubSpot. Say whether it's already paid, or send the payment link.`, primary: { label: "Say how it's paid", href: `/a/dogs/${b.id}#extensions` } });
+      else if (st === "due" && (b.end_date <= addDays(today, 2) || x.created_at.slice(0, 10) <= addDays(today, -3))) items.push({ ...base, key: `extdue:${x.id}`, group: b.end_date <= addDays(today, 2) ? "now" : "week", tone: "biscuit",
+        text: `${dog}: $${Number(x.price).toLocaleString("en-US")} extension not paid yet`, detail: `${who}. ${x.days} extra day${x.days === 1 ? "" : "s"} (${span}). ${x.link_sent_at ? `Link emailed ${short(x.link_sent_at.slice(0, 10))}.` : "The link hasn't been emailed."} Send it again, or mark it paid if it came in another way.`,
+        primary: { label: "Open", href: `/a/dogs/${b.id}#extensions` } });
     }
   }
 

@@ -5,6 +5,8 @@ import { DealProps, closedWonSince, hsDate, hsDateET, hubspotConfigured, optionV
 import { createRemainingLink, deactivateLink, stripeConfigured } from "./stripe";
 import { addDays } from "./dates";
 import { etParts } from "./chatRules";
+import { charged, dealAfter } from "./extensions";
+import { HubspotExt, dealExtensions, extensionPaid, reconcileExtensions } from "./extensionRows";
 
 // Each deal's money, from HubSpot: the sale (amount), what's paid, the balance link, follow-up session dates.
 // Which deals: every Closed Won deal since the sheet cut-over (booked in the app or not, so Sales is right the day a deal
@@ -13,7 +15,7 @@ import { etParts } from "./chatRules";
 // with something still owed, not marked Paid/Refund/Program Cancelled, and no link in HubSpot already (a manual link always wins).
 
 export const FOLLOWUP_PROPS = ["follow_up_session__1", "follow_up_session__2", "follow_up_session__3"];
-const PROPS = ["amount", "amount_paid", "closedate", "hubspot_owner_id", "dealname", "payment_status", "remaining_balance_link", "hs_is_closed_won", "k9___dog_name", ...FOLLOWUP_PROPS];
+const PROPS = ["amount", "amount_paid", "closedate", "hubspot_owner_id", "dealname", "payment_status", "remaining_balance_link", "hs_is_closed_won", "k9___dog_name", "extension_cost", "program_extension", ...FOLLOWUP_PROPS];
 const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/[$,\s]/g, "")); return Number.isFinite(n) ? n : 0; };
 export const paidUp = (status: unknown) => /^(paid|refund|program cancelled)$/i.test(String(status || "").trim());
 export const remainingOf = (m: { amount: number | null; amount_paid: number | null; payment_status?: string | null }) =>
@@ -56,9 +58,11 @@ export async function syncMoney(opts: { dealIds?: string[]; sb?: SupabaseClient 
     const { error } = await sb.from("deal_money").upsert(rows);
     if (error) out.errors.push(`saving ${rows.length} deals: ${error.message}`); else out.deals += rows.length;
   };
+  const typed = new Map<string, HubspotExt>(); // what the team typed on booked deals about extensions (migration 074)
   for (const id of ids) {
     const p = deals.get(id);
     if (!p) continue;
+    if (booked.has(id)) typed.set(id, { cost: num(p.extension_cost), costSet: String(p.extension_cost ?? "").trim() !== "", text: String(p.program_extension || "").trim() });
     const won = p.hs_is_closed_won === "true";
     const row = {
       deal_id: id, dealname: p.dealname || null, owner_id: p.hubspot_owner_id || null, amount: num(p.amount), amount_paid: num(p.amount_paid),
@@ -95,22 +99,32 @@ export async function syncMoney(opts: { dealIds?: string[]; sb?: SupabaseClient 
     if (batch.length >= 100) await flush();
   }
   await flush();
+  // Extensions typed straight into HubSpot, for dogs still to go home: they get a line on the dog's page and wait on To do
+  try { await reconcileExtensions(sb, typed); } catch (e) { out.errors.push(`extensions: ${(e as Error).message}`); }
   return out;
 }
 
-/** A Stripe payment for a deal: add it to amount_paid, and mark the deal Paid once nothing is owed. */
-export async function recordPayment(dealId: string, amount: number, sessionId: string, sb: SupabaseClient = serviceClient()) {
+/** A Stripe payment for a deal: add it to amount_paid, and mark the deal Paid once nothing is owed. `extId`: it came in on
+ *  an extension's own link (migration 074), so it also lands on that extension's line, and "nothing owed" counts the
+ *  extensions the client is charged for on top of the program's Amount. */
+export async function recordPayment(dealId: string, amount: number, sessionId: string, sb: SupabaseClient = serviceClient(), extId?: string | null) {
   const { error: dup } = await sb.from("stripe_payments").insert({ session_id: sessionId, deal_id: dealId, amount });
   if (dup) return { ok: true, note: "already counted" };
-  const p = (await readDeals([dealId], ["amount", "amount_paid", "payment_status"])).get(dealId);
+  const p = (await readDeals([dealId], ["amount", "amount_paid", "payment_status", "remaining_balance_link"])).get(dealId);
   if (!p) return { ok: false, note: "deal not found" };
   const paid = Math.round((num(p.amount_paid) + amount) * 100) / 100;
   const props: Record<string, string> = { amount_paid: String(paid) };
-  if (num(p.amount) - paid <= 0.009) {
-    const v = optionValue((await propDefs("deals")).get("payment_status"), "Paid");
-    if (v) props.payment_status = v;
+  if (extId) await extensionPaid(sb, extId, amount).catch(() => null);
+  const rows = await dealExtensions(sb, dealId).catch(() => []);
+  const defs = async () => (await propDefs("deals")).get("payment_status");
+  if (!rows.length) {
+    if (num(p.amount) - paid <= 0.009) { const v = optionValue(await defs(), "Paid"); if (v) props.payment_status = v; }
+  } else {
+    const after = dealAfter({ amount: num(p.amount), amountPaid: paid, status: p.payment_status || null, link: (p.remaining_balance_link || "").trim() || null }, rows);
+    if (after.status) { const v = optionValue(await defs(), after.status); if (v) props.payment_status = v; }
+    if (after.link) props.remaining_balance_link = after.link;
   }
   await updateDeal(dealId, props);
   await syncMoney({ dealIds: [dealId], sb });
-  return { ok: true, note: `amount_paid now ${paid}`, fresh: true, sale: num(p.amount), paid };
+  return { ok: true, note: `amount_paid now ${paid}`, fresh: true, sale: Math.round((num(p.amount) + charged(rows)) * 100) / 100, paid, extension: !!extId };
 }

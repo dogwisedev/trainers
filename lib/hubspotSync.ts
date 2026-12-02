@@ -11,6 +11,7 @@ import { SyncMode, dealDateProps, hsDate, hubspotConfigured, readDeals, stageLab
 import { PlanIn, planDeal } from "./hubspotDates";
 import { auditSystem } from "./audit";
 import { followupOnlyIds } from "./followupOnly";
+import { noteHubspotExtension } from "./extensionRows";
 
 // HubSpot is the source of truth for booking dates. Runs on a Vercel cron (vercel.json) and right after a booking is made.
 //  dry   : reads HubSpot, writes nothing, returns what it would change (the default until HUBSPOT_SYNC is set)
@@ -136,6 +137,10 @@ export async function syncHubspotDates(opts: { mode?: SyncMode; dealIds?: string
     const { error: e } = await sb.from("bookings").update({ start_date: a.start, end_date: a.end, extra_days: a.extra, hubspot_synced_at: now }).eq("id", a.row.id);
     if (e) { out.errors.push(`${a.row.dog_name || a.row.id}: ${e.message}`); continue; }
     done.push(a);
+    // A later drop-off for a dog already in training, with more days than the program: an extension made in HubSpot.
+    // It gets a line on the dog's page and waits on To do for its price (migration 074; nothing happens if that isn't run).
+    if (a.extra > (a.row.extra_days ?? 0) && a.end > a.row.end_date && a.row.start_date <= today)
+      await noteHubspotExtension(sb, { bookingId: a.row.id, dealId: a.row.hubspot_deal_id, newEnd: a.end, added: a.extra - (a.row.extra_days ?? 0) }).catch((err) => out.errors.push(`extension ${a.row.dog_name || a.row.id}: ${(err as Error).message}`));
     await auditSystem("Moved booking dates to match HubSpot", `${a.row.dog_name || "Dog"} (${a.row.client_name}, ${a.row.trainers?.name || "no trainer"}): ${short(a.row.start_date)} to ${short(a.row.end_date)} → ${short(a.start)} to ${short(a.end)}${a.oldDays !== a.newDays ? ` (${a.oldDays} → ${a.newDays} days)` : ""}.`, { link: `/a/dogs/${a.row.id}` });
     await moveReportDeadlines(sb, { ...a.row, start_date: a.start, end_date: a.end }).catch((err) => out.errors.push(`reports ${a.row.id}: ${(err as Error).message}`));
   }

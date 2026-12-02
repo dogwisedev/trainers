@@ -189,18 +189,18 @@ async function chargeMessage(succeeded: boolean, ch: StripeCharge, dealIdKnown?:
 
 /** A balance link paid (checkout.session.completed), after recordPayment added it to the deal. `sale`/`paid` are HubSpot's
  *  figures straight after this payment; without them (deal not found) the message says so instead of guessing. */
-export async function balancePaidAlert(o: { dealId: string; amount: number; sale?: number; paid?: number; name?: string | null; email?: string | null }): Promise<boolean> {
+export async function balancePaidAlert(o: { dealId: string; amount: number; sale?: number; paid?: number; name?: string | null; email?: string | null; extension?: boolean }): Promise<boolean> {
   if (!buzzOn("payments")) return false;
   return postToBuzz("payments", await balanceMessage(o));
 }
 
-async function balanceMessage(o: { dealId: string; amount: number; sale?: number; paid?: number; name?: string | null; email?: string | null }, ctxIn?: Ctx): Promise<string> {
+async function balanceMessage(o: { dealId: string; amount: number; sale?: number; paid?: number; name?: string | null; email?: string | null; extension?: boolean }, ctxIn?: Ctx): Promise<string> {
   const ctx = ctxIn || await contextFor({ dealId: o.dealId });
   const owed = o.sale != null && o.paid != null ? Math.max(0, Math.round((o.sale - o.paid) * 100) / 100) : null;
   const balance = owed == null ? "HubSpot couldn't find this deal, so the payment isn't on it yet"
     : owed < 0.01 ? `✅ **paid in full** (${dollars(o.sale!)})`
     : `**${dollars(owed)} still owed** of ${dollars(o.sale!)}`;
-  return block(`💰 **${dollars(o.amount)} balance paid** · ${md(clientName(ctx, o.name, o.email))}`,
+  return block(`💰 **${dollars(o.amount)} ${o.extension ? "extension" : "balance"} paid** · ${md(clientName(ctx, o.name, o.email))}`,
     [...dogLines(ctx, o.email || null), `Balance: ${balance}`, salesLine(ctx)], linkLine(ctx));
 }
 

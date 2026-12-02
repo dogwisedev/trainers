@@ -27,10 +27,10 @@ export async function POST(req: Request) {
   if (!dealId || s.payment_status !== "paid") return NextResponse.json({ ignored: "not a paid deal payment" });
   const amount = (s.amount_total || 0) / 100;
   try {
-    const res = await recordPayment(dealId, amount, s.id);
+    const res = await recordPayment(dealId, amount, s.id, undefined, s.metadata?.ext_id || null); // ext_id: an extension's own link (migration 074)
     // Once per payment: "already counted" is a Stripe retry of one that was already announced
     if (res.fresh || !res.ok) {
-      await balancePaidAlert({ dealId, amount, sale: res.sale, paid: res.paid, name: s.customer_details?.name, email: s.customer_details?.email })
+      await balancePaidAlert({ dealId, amount, sale: res.sale, paid: res.paid, name: s.customer_details?.name, email: s.customer_details?.email, extension: !!res.extension })
         .catch((e) => console.error("stripe webhook: balance alert", (e as Error).message));
     }
     return NextResponse.json(res);

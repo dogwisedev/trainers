@@ -383,6 +383,18 @@ All on the dog page, admins only. Pay follows by itself (`lib/payroll.ts`, `draf
 - **Booked by mistake? Remove it** (before pickup): deletes the booking quietly. Nothing to HubSpot, the client or Sean; the deal's chat moves to the trainer who still has the dog; the other trainer's calendar is cleared if the box is ticked. Kept in the activity log.
 - Booking a deal that is already booked with another trainer is refused ("use Change trainer") unless "Book anyway" is ticked.
 
+
+## Extensions and their money (migration 074)
+
+Until now the client's side of an extension lived only in HubSpot, typed by hand: **Program extension** ("1 week ext"), **Extension cost**, the end date, and a note. The app read none of it, so the dog's page showed the program as paid and nothing about the extension. Now:
+
+- **Extend** (dog page, Actions) also asks what the client pays for the extra days (typed each time) and how: **Send a payment link**, **Already paid** (pick the day), or **No charge**. One press moves the end date, adds to Program extension and Extension cost, leaves a note on the deal, makes a Stripe link for just the extension and emails it to the client (`lib/extensionData.ts`). **Pro bono** is separate: it is about the trainer's pay, "no charge" is about the client.
+- **Under Payment** on the dog's page, each extension has a line: period, price, paid, status, payment link. From there: email the link again, or "Paid another way" (switches the link off and counts the payment).
+- **Amount Paid counts extensions.** A paid extension is added to HubSpot's Amount Paid, so it can reach Net Deal Amount (Amount + Extension cost). The status goes to Remaining Balance Due while an extension link is unpaid and back to Paid when everything is in; Refund, Program Cancelled and Delayed are never touched. "Already paid" never pushes Amount Paid past Net Deal Amount, so a payment someone added by hand isn't counted twice.
+- **Typed straight into HubSpot?** For dogs still to go home, the 30-minute sync gives the extension a line: with the typed Extension cost and "Is it paid?", or "Needs a price" when only the end date moved (dog already in training). Those sit on To do until someone answers. Nothing is billed from a HubSpot edit alone.
+- **To do** also shows an extension link unpaid for 3 days, or with the dog going home within 2.
+- Deals with no extension line behave exactly as before (`recordPayment` in `lib/money.ts`). Rules are in `lib/extensions.ts` (pure, tested).
+
 ## Snout to tail: health check media waits for the office (migration 071)
 Photos and videos added on a weekly health check are called **Snout to tail** and no longer go into the dog's chat when the trainer adds them. They are saved with the form (the booking's Drive folder, not the chat's "All media" folder). The office watches them on the form; a form with media is never approved automatically. They reach the client only through **Send media in chat**: a tick when approving, or the button on the approved form afterwards. Sent once, as the office, logged. The trainer's form says in red "This will be shown to the customer". Intake (pickup) and handover media are unchanged. The trainer's pre-send tips now say "message the Dogwise team" for a health worry, never "the chat".
 

@@ -14,6 +14,11 @@ import { loadProfile, readinessFor } from "@/lib/pretraining";
 import { dogPage, hubspotDeal } from "@/lib/todo";
 import { TRIP_LABEL } from "@/lib/payroll";
 import { remainingOf } from "@/lib/money";
+import { totals } from "@/lib/extensions";
+import { extensionsOf } from "@/lib/extensionRows";
+import { ExtensionLines } from "@/components/Extensions";
+import { stripeConfigured } from "@/lib/stripe";
+import { mailConfigured } from "@/lib/mail";
 import { FollowupDates } from "@/components/FollowupDates";
 import { LinkDeal } from "@/components/LinkDeal";
 import { ChangeTrainer } from "@/components/ChangeTrainer";
@@ -73,6 +78,13 @@ export default async function DogPageView({ params, searchParams }: { params: { 
     b.hubspot_deal_id ? sb.from("deal_money").select("*").eq("deal_id", b.hubspot_deal_id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from("trainer_rates").select("followup_rate").eq("trainer_id", b.trainer_id).maybeSingle()
   ]);
+  // Extensions with their money (migration 074; none shown until it's run)
+  const exts = (await extensionsOf(sb, b.id)) || [];
+  const sums = totals(money as { amount: number | null; amount_paid: number | null } | null, exts);
+  const clientEmail = /^\S+@\S+\.\S+$/.test(String(b.client_email || "").trim()) ? String(b.client_email).trim() : "";
+  const realDeal = !!b.hubspot_deal_id && /^\d+$/.test(b.hubspot_deal_id);
+  const ways = { client: (b.client_name || "the client").trim().split(/\s+/)[0], canLink: realDeal && stripeConfigured(), whyNoLink: !realDeal ? "this booking has no HubSpot deal" : "Stripe isn't set up",
+    emailTo: clientEmail && mailConfigured() ? clientEmail : "" };
   const m = money as { amount: number | null; amount_paid: number | null; payment_status: string | null; remaining_balance_link: string | null; link_by_app: boolean; followups: string[]; closed_on: string | null; synced_at: string | null } | null;
   const r = ready.get(b.id);
   const missing = r?.ready.missing.length ?? null;
@@ -158,18 +170,26 @@ export default async function DogPageView({ params, searchParams }: { params: { 
               </dl>
             </section>
             {!b.hubspot_deal_id && <LinkDeal bookingId={b.id} hasDeal={false} />}
-            {b.hubspot_deal_id && (
+            {(b.hubspot_deal_id || exts.length > 0) && (
               <section className="panel p-4">
                 <h2 className="mb-3 text-lead font-extrabold">Payment</h2>
                 {m ? (
                   <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
                     <Fact k="Program price" v={usd(m.amount)} />
-                    <Fact k="Paid" v={usd(m.amount_paid)} />
-                    <Fact k="Remaining" v={usd(remainingOf({ amount: Number(m.amount), amount_paid: Number(m.amount_paid), payment_status: m.payment_status }))} />
+                    <Fact k="Paid" v={usd(exts.length ? sums.programPaid : m.amount_paid)} />
+                    <Fact k="Remaining" v={usd(remainingOf({ amount: Number(m.amount), amount_paid: exts.length ? sums.programPaid : Number(m.amount_paid), payment_status: m.payment_status }))} />
                     <Fact k="Status" v={m.payment_status || "Not set"} />
-                    {m.remaining_balance_link && <div className="col-span-2 sm:col-span-4"><dt className="text-small text-ink-soft">Balance link{m.link_by_app ? " (made by the app in Stripe)" : ""}</dt><dd><a href={m.remaining_balance_link} target="_blank" rel="noopener" className="break-all text-body font-semibold underline">{m.remaining_balance_link}</a></dd></div>}
+                    {m.remaining_balance_link && !exts.some((x) => x.link_url === m.remaining_balance_link) && <div className="col-span-2 sm:col-span-4"><dt className="text-small text-ink-soft">Balance link{m.link_by_app ? " (made by the app in Stripe)" : ""}</dt><dd><a href={m.remaining_balance_link} target="_blank" rel="noopener" className="break-all text-body font-semibold underline">{m.remaining_balance_link}</a></dd></div>}
                   </dl>
-                ) : <p className="text-body text-ink-soft">Not read from HubSpot yet: it updates every 30 minutes.</p>}
+                ) : b.hubspot_deal_id ? <p className="text-body text-ink-soft">Not read from HubSpot yet: it updates every 30 minutes.</p> : null}
+                {/* Each extension of the stay: what the client pays for it, whether it's in, and the link (migration 074) */}
+                {exts.length > 0 && (
+                  <div id="extensions" className={`scroll-mt-24 ${b.hubspot_deal_id ? "mt-4 border-t border-line pt-3" : ""}`}>
+                    <p className="mb-2 text-small font-bold text-ink-soft">Extensions</p>
+                    <ExtensionLines rows={exts} dog={b.dog_name || "the dog"} trainer={b.trainers?.name || "The trainer"} ways={ways} today={today} bookingEnd={b.end_date} live={b.status !== "cancelled"} />
+                    {m && sums.ext > 0 && <p className="mt-2 text-small text-ink-soft">With extensions: <b className="text-ink">{usd(sums.total)}</b> · paid <b className="text-ink">{usd(sums.paid)}</b> · owed <b className="text-ink">{usd(sums.owed)}</b></p>}
+                  </div>
+                )}
               </section>
             )}
             {b.hubspot_deal_id && b.status !== "cancelled" && (
@@ -203,7 +223,7 @@ export default async function DogPageView({ params, searchParams }: { params: { 
                 {b.status !== "cancelled" && !(b as { picked_up_at?: string | null }).picked_up_at && b.start_date >= CONFIRM_FROM && <MarkMove bookingId={b.id} move="pickup" />}
                 {b.status !== "cancelled" && !!(b as { picked_up_at?: string | null }).picked_up_at && !(b as { dropped_off_at?: string | null }).dropped_off_at && b.end_date >= CONFIRM_FROM && <MarkMove bookingId={b.id} move="dropoff" />}
                 {b.status !== "cancelled" && b.hubspot_deal_id && <PostponeTraining bookingId={b.id} dog={b.dog_name || "the dog"} />}
-                {b.status !== "cancelled" && b.end_date >= today && <ExtendStay bookingId={b.id} dog={b.dog_name || "the dog"} trainer={b.trainers?.name || "The trainer"} end={b.end_date} maxEnd={addDays(b.start_date, (b.weeks || 1) * 7 + 42)} />}
+                {b.status !== "cancelled" && b.end_date >= today && <ExtendStay bookingId={b.id} dog={b.dog_name || "the dog"} trainer={b.trainers?.name || "The trainer"} end={b.end_date} maxEnd={addDays(b.start_date, (b.weeks || 1) * 7 + 42)} ways={ways} today={today} />}
                 {b.status !== "cancelled" && <CancelTraining bookingId={b.id} dog={b.dog_name || "the dog"} trainer={b.trainers?.name || "The trainer"} started={b.start_date <= today} start={b.start_date} end={b.end_date} today={today} />}
               </div>
               {(() => { const e = (b as { unpaid_days?: number | null; end_kind?: string | null; end_pay?: string | null; picked_up_at?: string | null }); return (e.unpaid_days || e.end_kind) ? <p className="text-small font-semibold text-ink">{e.unpaid_days ? `${e.unpaid_days} pro bono day${e.unpaid_days === 1 ? "" : "s"} at the end: tracked, not paid. ` : ""}{e.end_kind === "finished_early" ? `Finished early: ${e.end_pay === "none" ? "no payment for the days with the trainer" : "paid for the days with the trainer"}.` : e.end_kind === "cancelled_mid" ? `Cancelled mid-program: ${e.end_pay === "none" ? "no payment for the days with the trainer" : "paid for the days with the trainer"}.` : ""}</p> : null; })()}
