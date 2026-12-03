@@ -5,7 +5,7 @@ import { isDemo, serviceClient } from "@/lib/supabase";
 
 // The admin Dog profile is now the "Before training" tab of the dog page.
 export default async function Page({ params, searchParams }: { params: { id: string }; searchParams: { dog?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "chats");
   if (searchParams.dog) redirect(`/a/dogs/${searchParams.dog}?tab=before`);
   const chat = await getChat(params.id);
   if (!chat || isDemo()) redirect(`/a/chats/${params.id}`);

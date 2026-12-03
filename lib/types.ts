@@ -15,4 +15,5 @@ export type Booking = {
 };
 export type TimeOff = { id: string; trainer_id: string; start_date: string; end_date: string; slots_blocked: number | null; reason: string; note: string | null };
 export type Message = { id: string; trainer_id: string; sender_role: "admin" | "trainer"; sender_name: string | null; body: string; created_at: string; read_at: string | null };
-export type Viewer = { userId: string; role: Role; trainerId: string | null; name: string; demo: boolean; passwordSet?: boolean; email?: string };
+/** `pages`: the staff pages they may open (Control, lib/access.ts). `owner`: one of the two owners. */
+export type Viewer = { userId: string; role: Role; trainerId: string | null; name: string; demo: boolean; passwordSet?: boolean; email?: string; pages?: string[]; owner?: boolean };

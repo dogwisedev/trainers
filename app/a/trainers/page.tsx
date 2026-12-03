@@ -2,6 +2,7 @@ import { PayRunDates } from "@/components/PayRunDates";
 import Link from "next/link";
 import { UserPlus } from "lucide-react";
 import { listBookings, listTimeOff, listTrainers, requireRole } from "@/lib/data";
+import { can } from "@/lib/access";
 import { soonestOpening, weekUsage } from "@/lib/capacity";
 import { short, todayIso, weekStart, weeksFrom } from "@/lib/dates";
 import { Row, TrainerList } from "./TrainerList";
@@ -17,9 +18,11 @@ import { KennelOverview } from "@/components/KennelOverview";
 import { auditCall } from "@/lib/audit";
 
 export default async function Trainers({ searchParams }: { searchParams: { view?: string; run?: string } }) {
-  await requireRole("admin");
-  const payView = searchParams.view === "pay";
-  const kennels = searchParams.view === "kennels";
+  const me = await requireRole("admin", ["trainers", "payslips"]);
+  // Control: the Payslips view needs the Payslips page, the list and kennels need Trainers. With only one of the two, that's the one shown.
+  const mayPay = can(me, "payslips"), mayList = can(me, "trainers");
+  const payView = mayPay && (searchParams.view === "pay" || !mayList);
+  const kennels = mayList && searchParams.view === "kennels";
   const current = await currentRunDate();
   // A run from the link (Past pay runs): any run that exists, including ones made under the old pay calendar
   const asked = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.run || "") ? searchParams.run! : null;
@@ -39,17 +42,17 @@ export default async function Trainers({ searchParams }: { searchParams: { view?
   const header = (
     <div className="mb-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-h1 font-extrabold leading-tight">Trainers</h1>
-        <Link prefetch={false} href="/a/materials" className="text-small font-semibold text-ink-soft underline">Training materials</Link>
+        <h1 className="text-h1 font-extrabold leading-tight">{mayList ? "Trainers" : "Payslips"}</h1>
+        {mayList && <Link prefetch={false} href="/a/materials" className="text-small font-semibold text-ink-soft underline">Training materials</Link>}
         {!payView && !kennels && <Link prefetch={false} href="/a/trainers/new" className="btn-ink h-10 min-h-0 shrink-0 px-3.5 text-body"><UserPlus size={17} />Add trainer</Link>}
       </div>
-      <nav className="grid grid-cols-3 rounded-2xl border border-line bg-white p-1 text-body font-semibold shadow-card sm:inline-grid sm:w-auto" aria-label="Trainers views">
+      {mayList && <nav className={`grid ${mayPay ? "grid-cols-3" : "grid-cols-2"} rounded-2xl border border-line bg-white p-1 text-body font-semibold shadow-card sm:inline-grid sm:w-auto`} aria-label="Trainers views">
         <Link prefetch={false} href="/a/trainers" aria-current={!payView && !kennels ? "page" : undefined} className={`rounded-xl px-3.5 py-2 text-center ${!payView && !kennels ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>Trainers</Link>
         <Link prefetch={false} href="/a/trainers?view=kennels" aria-current={kennels ? "page" : undefined} className={`rounded-xl px-3.5 py-2 text-center ${kennels ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>Kennels</Link>
-        <Link prefetch={false} href={`/a/trainers?view=pay${searchParams.run ? `&run=${submit}` : ""}`} aria-current={payView ? "page" : undefined} className={`rounded-xl px-3.5 py-2 text-center ${payView ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
+{mayPay &&         <Link prefetch={false} href={`/a/trainers?view=pay${searchParams.run ? `&run=${submit}` : ""}`} aria-current={payView ? "page" : undefined} className={`rounded-xl px-3.5 py-2 text-center ${payView ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
           Payslips{pendingCount > 0 && <span className="ml-1.5 rounded-full bg-biscuit px-1.5 text-caption text-ink">{pendingCount}</span>}
-        </Link>
-      </nav>
+        </Link>}
+      </nav>}
     </div>
   );
   if (payView) {

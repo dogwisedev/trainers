@@ -165,8 +165,8 @@ export async function updateDeal(id: string, properties: Record<string, string>)
 // ── Owners (deal owners = sales people). Needs the crm.objects.owners.read scope. ──
 export type Owner = { id: string; email: string; name: string; teams: string[] };
 let ownerCache: { at: number; list: Owner[] } | null = null;
-export async function listOwners(): Promise<Owner[]> {
-  if (ownerCache && Date.now() - ownerCache.at < 3600e3) return ownerCache.list;
+export async function listOwners(fresh = false): Promise<Owner[]> {
+  if (!fresh && ownerCache && Date.now() - ownerCache.at < 3600e3) return ownerCache.list;
   const list: Owner[] = [];
   let after = "";
   for (let i = 0; i < 10; i++) {

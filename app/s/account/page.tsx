@@ -4,7 +4,7 @@ import { AppSetup } from "@/components/AppSetup";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 export default async function SalesAccount() {
-  const v = await requireRole("sales");
+  const v = await requireRole("sales", "my_sales");
   return (
     <>
       <h1 className="text-h1 font-extrabold">Your account</h1>

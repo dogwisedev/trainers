@@ -12,7 +12,7 @@ export const maxDuration = 60;
 /** The Tower page, in the app (admins): risk and decisions, the watch list, wins, trainer ratings, the QA box and case
  *  updates, in one place. Replaces Sean's Tower artifact. */
 export default async function Tower() {
-  await requireRole("admin");
+  await requireRole("admin", "tower");
   const sb = serviceClient(), site = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
   const week = new Date(Date.now() - 7 * 864e5).toISOString();
   const [todo, watched, praise, ratings, flags, upd] = await Promise.all([

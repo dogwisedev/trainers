@@ -17,7 +17,7 @@ import { dogPage, hubspotDeal } from "@/lib/todo";
 export const maxDuration = 60; // closing a chat saves to Drive and emails the client
 
 export default async function AdminChat({ params }: { params: { id: string } }) {
-  const v = await requireRole("admin");
+  const v = await requireRole("admin", "chats");
   const chat = await getChat(params.id);
   const over = chat && !isDemo() ? await trainingOver(chat.id) : null;
   const closeAfter = over && !over.over ? (over.lastDropOff ? short(over.lastDropOff) : "the last drop-off") : null;

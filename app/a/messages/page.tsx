@@ -6,7 +6,7 @@ import { ChatsSwitch } from "@/components/ChatsSwitch";
 import { unreadChats } from "@/lib/chatData";
 
 export default async function AdminMessages() {
-  const v = await requireRole("admin");
+  const v = await requireRole("admin", "chats");
   const [threads, trainers, clientUnread] = await Promise.all([listThreads(), listTrainers(), unreadChats(v)]);
   const quiet = trainers.filter((t) => !threads.some((th) => th.trainer.id === t.id));
   return (

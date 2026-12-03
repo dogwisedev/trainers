@@ -395,6 +395,18 @@ Until now the client's side of an extension lived only in HubSpot, typed by hand
 - **To do** also shows an extension link unpaid for 3 days, or with the dog going home within 2.
 - Deals with no extension line behave exactly as before (`recordPayment` in `lib/money.ts`). Rules are in `lib/extensions.ts` (pure, tested).
 
+
+## Control: page rights and locked logins (migration 075)
+
+Until now every admin could open every office page, a staff login was made by hand in Supabase, and making someone "inactive" didn't stop them signing in. Now:
+
+- **Two owners**, written in `lib/access.ts` (`OWNERS`). They always have every page plus **Control** (`/a/control`, linked from the side menu and from Your account), and can't be locked or changed from the app. To change who the owners are, change that list and deploy.
+- **Page rights.** In Control, each person has a tick box per page: To do, Dogs, Chats, Sales, Trainers, Payslips, Tower, Pulse, Settings (Terms and form checklists), Activity log, My sales. The side menu shows only their pages, opening a page they don't have takes them to their first one, and the pay, settings and sales buttons refuse too. Ticking a first page for someone with no login makes it and emails them a sign-in code. The login's role follows the pages (any office page = admin, only My sales = sales). Pulse and the Activity log also still open for the `PULSE_EMAILS` / `LOG_VIEWERS` lists.
+- **The people come from HubSpot's active users**, read every 30 minutes (with the sales sync) and whenever Control opens. A new HubSpot user appears with no pages. Someone who **was** a HubSpot user and no longer is has their login locked and their pages turned off by themselves; if they're added back, that lock comes off. A staff login HubSpot has never known (a shared login) is only **flagged** and keeps its pages until an owner decides. If HubSpot can't be read, or half the staff would vanish at once, nothing is changed and the log says so.
+- **Locks**, for any login (staff, trainer or client, by sign-in email): 24 hours, 7 days, until a date, or until unlocked. A lock turns them away at once in the app (`/locked`), bans the login in Supabase for the same time, ends open sessions, removes their phone's notifications, and makes the database's own `is_admin()` / `my_trainer_id()` checks say no. Nothing is deleted. A timed lock opens again by itself.
+- **Before the migration is run** nothing changes. Page rights are enforced by the app, not row by row in the database: an admin login without the Payslips page can't open it or use its buttons, but the database would still answer that login directly.
+- Rules: `lib/access.ts` (pure, tested). Data, HubSpot and Supabase: `lib/accessData.ts`. The check on every page: `lib/accessFor.ts`, used by `getViewer` / `requireRole(role, page)` in `lib/data.ts`.
+
 ## Snout to tail: health check media waits for the office (migration 071)
 Photos and videos added on a weekly health check are called **Snout to tail** and no longer go into the dog's chat when the trainer adds them. They are saved with the form (the booking's Drive folder, not the chat's "All media" folder). The office watches them on the form; a form with media is never approved automatically. They reach the client only through **Send media in chat**: a tick when approving, or the button on the approved form afterwards. Sent once, as the office, logged. The trainer's form says in red "This will be shown to the customer". Intake (pickup) and handover media are unchanged. The trainer's pre-send tips now say "message the Dogwise team" for a health worry, never "the chat".
 

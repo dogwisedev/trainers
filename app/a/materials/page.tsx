@@ -12,7 +12,7 @@ export const maxDuration = 60; // importing a folder reads Drive
 // Admin → Training materials: for each program (and after drop-off), the videos and PDFs sent in each dog's chat,
 // in order, with their messages and the pace. Sent between 12 and 6 PM Eastern, at most one a day.
 export default async function Materials({ searchParams }: { searchParams: { plan?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "trainers");
   const plan = (PLANS as readonly string[]).includes(searchParams.plan || "") ? searchParams.plan! : PLANS[0];
   if (isDemo()) return <p className="panel p-6 text-ink-soft">Training materials need the database: not available in demo mode.</p>;
   const [all, settings, intro, paused] = await Promise.all([loadMaterials().catch(() => []), loadSettings().catch(() => new Map()), loadIntro().catch(() => ""), sendingPaused().catch(() => false)]);

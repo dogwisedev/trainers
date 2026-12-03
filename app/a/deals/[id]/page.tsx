@@ -14,7 +14,7 @@ export const maxDuration = 60;
 /** A deal that's won but not booked yet: what the client has already told us, read-only, with Book this dog. Nothing is
  *  created here (no chat, no booking): it only shows what's already in HubSpot and the client's before-training answers. */
 export default async function DealPage({ params }: { params: { id: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", ["todo", "dogs", "sales"]);
   if (!/^\d+$/.test(params.id) || isDemo()) notFound();
   const id = params.id, hubspot = `https://app.hubspot.com/contacts/21869370/record/0-3/${id}`;
   const [deals, contacts] = await Promise.all([

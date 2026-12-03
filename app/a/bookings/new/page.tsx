@@ -5,7 +5,7 @@ import { BookingForm, TrainerOption } from "@/components/forms";
 
 export const maxDuration = 60; // booking saves, reads HubSpot, emails the trainer and makes the chat
 export default async function NewBooking({ searchParams }: { searchParams: { trainer?: string; deal?: string; ok?: string; followup?: string; for?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "dogs");
   const today = todayIso();
   const [trainers, bookings, off] = await Promise.all([listTrainers(), listBookings({ from: today }), listTimeOff({ from: today })]);
   const weeks = weeksFrom(today, 16);

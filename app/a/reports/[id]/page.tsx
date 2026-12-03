@@ -11,7 +11,7 @@ import { checkForm, latestCheck } from "@/lib/formCheck";
 import { serviceClient } from "@/lib/supabase";
 
 export default async function AdminReport({ params }: { params: { id: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", ["todo", "dogs"]);
   const b = await getReport(decodeURIComponent(params.id));
   if (!b) notFound();
   const { report: r, booking, trainer } = b;

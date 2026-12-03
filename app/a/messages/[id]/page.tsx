@@ -6,7 +6,7 @@ import { MessageThread } from "@/components/MessageThread";
 import { Avatar } from "@/components/ui";
 
 export default async function AdminThread({ params }: { params: { id: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "chats");
   const t = await getTrainer(params.id);
   if (!t) notFound();
   const msgs = await listMessages(t.id);

@@ -15,7 +15,7 @@ import { kindName } from "@/lib/reports";
 export const maxDuration = 60; // "Check now" on the mileage check works out routes
 
 export default async function PayslipPage({ params, searchParams }: { params: { id: string }; searchParams: { edit?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "payslips");
   let p = await getPayslip(params.id);
   if (!p) notFound();
   // Any draft is brought up to date from bookings and trips when it opens (same rules as the Payslips list: hand edits

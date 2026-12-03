@@ -56,7 +56,7 @@ const long = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("e
 
 // One page per dog (a booking): everything about it in one place, with the HubSpot deal one click away.
 export default async function DogPageView({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string } }) {
-  const v = await requireRole("admin");
+  const v = await requireRole("admin", "dogs");
   if (isDemo()) return <p className="panel p-6 text-ink-soft">Dog pages need the database: not available in demo mode.</p>;
   const tab = (TABS.some((t) => t.key === searchParams.tab) ? searchParams.tab : "overview") as Tab;
   const sb = serviceClient();

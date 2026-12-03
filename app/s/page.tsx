@@ -13,7 +13,7 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 // A sales person: their own sales, by month.
 export default async function MySales({ searchParams }: { searchParams: { m?: string; owed?: string } }) {
-  const v = await requireRole("sales");
+  const v = await requireRole("sales", "my_sales");
   const today = etParts(new Date()).date, months = recentMonths(today.slice(0, 7));
   const month = searchParams.m && /^\d{4}-\d{2}$/.test(searchParams.m) ? searchParams.m : months[0];
   // Who you are in HubSpot: the owner with your login email (falls back to the owner saved when your login was made)

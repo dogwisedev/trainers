@@ -19,7 +19,7 @@ import { CONFIRM_FROM } from "@/lib/moveRules";
 import { BookingHistory } from "@/components/BookingHistory";
 
 export default async function TrainerDetail({ params, searchParams }: { params: { id: string }; searchParams: { saved?: string; emailed?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "trainers");
   const t = await getTrainer(params.id);
   if (!t) notFound();
   const today = todayIso();

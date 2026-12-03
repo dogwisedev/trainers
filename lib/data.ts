@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import seed from "./demo-seed.json";
 import { isDemo, serverClient } from "./supabase";
 import { Booking, Message, TimeOff, Trainer, Viewer } from "./types";
+import { PAGES, PageKey, can, homeFor } from "./access";
+import { accessFor } from "./accessFor";
 
 const demo = seed as unknown as { trainers: Trainer[]; bookings: Booking[]; time_off: TimeOff[] };
 const DEMO_MESSAGES: Message[] = [
@@ -20,7 +22,7 @@ async function loadViewer(): Promise<Viewer | null> {
   if (isDemo()) {
     const as = cookies().get("demo_as")?.value;
     if (!as) return null;
-    if (as === "admin") return { userId: "demo-admin", role: "admin", trainerId: null, name: "Dogwise team", demo: true };
+    if (as === "admin") return { userId: "demo-admin", role: "admin", trainerId: null, name: "Dogwise team", demo: true, pages: PAGES.map((p) => p.key), owner: true };
     if (as === "client") return { userId: "demo-client", role: "client", trainerId: null, name: "Rolanda", demo: true };
     const t = demo.trainers.find((x) => x.id === as);
     return t ? { userId: "demo-" + t.id, role: "trainer", trainerId: t.id, name: t.name, demo: true } : null;
@@ -35,14 +37,29 @@ async function loadViewer(): Promise<Viewer | null> {
     const { data: t } = await sb.from("trainers").select("name").eq("id", p.trainer_id).maybeSingle();
     name = t?.name || name;
   }
-  return { userId: user.id, role: p.role, trainerId: p.trainer_id, name, demo: false, passwordSet: p.password_set !== false, email: user.email || "" };
+  // Control (migration 075): a locked login is treated as signed out everywhere; staff get the pages ticked for them
+  const acc = await accessFor(user.id, user.email, p.role);
+  if (acc.lock) { lockSeen().until = acc.lock.until; lockSeen().locked = true; return null; }
+  return { userId: user.id, role: p.role, trainerId: p.trainer_id, name, demo: false, passwordSet: p.password_set !== false, email: user.email || "", pages: acc.pages, owner: acc.owner };
 }
+/** Set while this request is being answered, when the person is signed in but their login is locked. */
+export const lockSeen = cache(() => ({ locked: false, until: null as string | null }));
 
 export const homeOf = (role: string) => (role === "admin" ? "/a" : role === "client" ? "/c" : role === "sales" ? "/s" : "/t");
-export async function requireRole(role: "admin" | "trainer" | "client" | "sales"): Promise<Viewer> {
+/** The page must be opened by this kind of login. `page`: for staff, they must also have that page ticked in Control
+ *  (any one of a list). Without it they go to their own first page; a locked login goes to /locked. */
+export async function requireRole(role: "admin" | "trainer" | "client" | "sales", page?: PageKey | PageKey[]): Promise<Viewer> {
   const v = await getViewer();
-  if (!v) redirect("/login");
-  if (v.role !== role) redirect(homeOf(v.role));
+  if (!v) redirect(lockSeen().locked ? "/locked" : "/login");
+  if (v.role !== role) redirect(homeFor(v));
+  if ((role === "admin" || role === "sales") && !(v.pages || []).length) redirect("/no-access");
+  if (page && !can(v, page)) redirect(homeFor(v));
+  return v;
+}
+/** Only the two owners (lib/access.ts). Everyone else lands on their own first page. */
+export async function requireOwner(): Promise<Viewer> {
+  const v = await requireRole("admin");
+  if (!v.owner) redirect(homeFor(v));
   return v;
 }
 

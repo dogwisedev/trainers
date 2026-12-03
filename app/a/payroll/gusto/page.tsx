@@ -11,7 +11,7 @@ const surname = (name: string) => { const w = name.replace(/["“”'][^"“”'
 
 // Admin: the approved payslips of one pay run, A-Z by surname like Gusto's "Pay contractors" list, to type into "Flat amount".
 export default async function Gusto({ searchParams }: { searchParams: { run?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "payslips");
   if (isDemo()) return <p className="panel p-6">Not available in demo mode.</p>;
   const sb = serviceClient();
   const { data: run } = searchParams.run ? await sb.from("pay_runs").select("*").eq("submit_date", searchParams.run).maybeSingle() : { data: null };

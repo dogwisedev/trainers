@@ -15,7 +15,7 @@ export const maxDuration = 60; // "Refresh from HubSpot" runs here and can take 
 
 // Admin: sales by month and person, straight from HubSpot (every Closed Won deal), with what is still owed.
 export default async function Sales({ searchParams }: { searchParams: { m?: string; owed?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "sales");
   const today = etParts(new Date()).date, months = recentMonths(today.slice(0, 7));
   const month = searchParams.m && /^\d{4}-\d{2}$/.test(searchParams.m) ? searchParams.m : months[0];
   const [data, team, { data: profs }, last, insights] = await Promise.all([

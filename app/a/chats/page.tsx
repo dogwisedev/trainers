@@ -12,7 +12,7 @@ import { ChatFilters } from "@/components/ChatFilters";
 import { Empty } from "@/components/ui";
 
 export default async function AdminChats({ searchParams }: { searchParams: { f?: string; t?: string; q?: string; j?: string; o?: string } }) {
-  await requireRole("admin");
+  await requireRole("admin", "chats");
   const q = (searchParams.q || "").trim(), t = searchParams.t || "";
   const [all, teamUnread, hits] = await Promise.all([listChats(), unreadForAdmin(), q ? searchChatMessages(q) : Promise.resolve(new Map<string, string>())]);
   const closed = searchParams.f === "closed";

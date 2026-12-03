@@ -8,7 +8,7 @@ import { TermsEditor } from "@/components/TermsEditor";
 export const dynamic = "force-dynamic";
 /** The Terms & Conditions the agreement copy carries, and the record of every client who agreed (migration 063). */
 export default async function TermsPage() {
-  await requireRole("admin");
+  await requireRole("admin", "settings");
   const sb = serviceClient();
   const [terms, { data: recs }] = await Promise.all([getTerms(sb), sb.from("terms_acceptances").select("deal_id, name, contact_email, source, ip, at, emailed_at, email_error, terms_version").order("at", { ascending: false }).limit(50)]);
   const when = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

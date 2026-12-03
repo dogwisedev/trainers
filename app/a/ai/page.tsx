@@ -7,7 +7,7 @@ import { ChecklistEditor } from "@/components/AiSwitches";
 export const dynamic = "force-dynamic";
 /** The checklists submitted forms are checked against (lib/formCheck.ts). Any admin can change them. */
 export default async function AiChecklists() {
-  await requireRole("admin");
+  await requireRole("admin", "settings");
   const cfg = await aiSettings();
   return (
     <>

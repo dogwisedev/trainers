@@ -4,6 +4,8 @@ import { isDemo, serviceClient } from "./supabase";
 
 // Activity log. Every server action calls auditCall() first: who did what, when, on which dog / chat / trainer.
 // Never stores passwords. Never throws (a log failure must never stop the action).
+/** May open the Activity log: the LOG_VIEWERS list, or anyone with it ticked in Control (lib/access.ts; the owners always). */
+export const logOk = (v: { email?: string; pages?: string[] } | null | undefined) => !!v && ((v.pages || []).includes("log") || (!!v.email && LOG_VIEWERS().includes(v.email.toLowerCase())));
 export const LOG_VIEWERS = () => (process.env.LOG_VIEWERS || "alma@dogwiseacademy.com").toLowerCase().split(",").map((s) => s.trim());
 
 const LABEL: Record<string, string> = {
@@ -22,7 +24,7 @@ const LABEL: Record<string, string> = {
   sendSummaryAgainAction: "Re-sent a chat summary", setClientEmailsAction: "Changed client chat emails", savePayslipAction: "Edited a payslip",
   approveAndSendAction: "Approved and sent a payslip", approveAction: "Approved a payslip", approveManyAction: "Approved several payslips",
   correctAndResendAction: "Corrected and re-sent a payslip", resendAction: "Re-sent a payslip", reopenAction: "Reopened a payslip", saveRatesAction: "Saved pay rates",
-  submitReportAction: "Submitted a form", approveReportAction: "Approved a form", setStartedOnAction: "Set when a trainer started with Dogwise", settleExtensionAction: "Set an extension's price and payment", markExtensionPaidAction: "Marked an extension paid", sendExtensionLinkAction: "Sent an extension's payment link", sendFormMediaAction: "Sent a health check's photos and videos to the chat", sendBackAction: "Sent a form back", resendReportAction: "Re-sent a form to the client",
+  submitReportAction: "Submitted a form", approveReportAction: "Approved a form", setStartedOnAction: "Set when a trainer started with Dogwise", savePagesAction: "Control: changed someone's pages", lockLoginAction: "Control: locked a login", unlockLoginAction: "Control: unlocked a login", settleExtensionAction: "Set an extension's price and payment", markExtensionPaidAction: "Marked an extension paid", sendExtensionLinkAction: "Sent an extension's payment link", sendFormMediaAction: "Sent a health check's photos and videos to the chat", sendBackAction: "Sent a form back", resendReportAction: "Re-sent a form to the client",
   setReportsEnabledAction: "Turned forms on/off for a dog", waiveReportAction: "Marked a form not needed", unwaiveReportAction: "Brought back a form",
   saveProfileAction: "Edited before-training answers", reviewVaccinesAction: "Checked vaccines", setClearedAction: "Changed 'OK to start'", setSlotAction: "Changed which dog is which on a deal",
   signInPassword: "Signed in with their password", signInFailed: "Tried to sign in: wrong email or password", signInLinkSent: "Asked for a sign-in link by email",

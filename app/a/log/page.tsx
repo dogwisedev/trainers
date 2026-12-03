@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/data";
 import { isDemo, serviceClient } from "@/lib/supabase";
-import { LOG_VIEWERS } from "@/lib/audit";
+import { logOk } from "@/lib/audit";
 import { etParts } from "@/lib/chatRules";
 import { addDays } from "@/lib/dates";
 
@@ -22,7 +22,7 @@ function etStart(d: string) {
 // Activity log, only for LOG_VIEWERS (alma@dogwiseacademy.com): every action, sign-in, notification change and message for one day, in time order.
 export default async function ActivityLog({ searchParams }: { searchParams: { d?: string; who?: string; type?: string; role?: string; q?: string; order?: string } }) {
   const v = await requireRole("admin");
-  if (!v.email || !LOG_VIEWERS().includes(v.email.toLowerCase())) notFound();
+  if (!logOk(v)) notFound();
   if (isDemo()) return <p className="panel p-6">Not available in demo mode.</p>;
   const today = etParts(new Date()).date, d = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.d || "") ? searchParams.d! : today;
   const from = etStart(d).toISOString(), to = etStart(addDays(d, 1)).toISOString();

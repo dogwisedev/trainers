@@ -8,10 +8,11 @@ import { aiSettings, saveAiSetting, type CheckMode } from "@/lib/aiSettings";
 import { aiRates, WEEKS } from "@/lib/aiTrust";
 import { auditSystem } from "@/lib/audit";
 import type { Kind } from "@/lib/reports";
+import { can } from "@/lib/access";
 
 // The AI help's switches and checklists (Pulse → Office, any admin), and the update-caption helper in a dog's chat (trainers).
 type R = { ok: boolean; message: string };
-const admin = async () => { const v = await getViewer(); if (!v || v.role !== "admin") throw new Error("Admins only."); return v.name === "Dogwise team" || v.name === "Dogwise Admin" ? (v.email || v.name).split("@")[0] : v.name; };
+const admin = async () => { const v = await getViewer(); if (!v || v.role !== "admin") throw new Error("Admins only."); if (!can(v, ["settings", "pulse"])) throw new Error("You don't have the Settings page. Ask Alma or Sean."); return v.name === "Dogwise team" || v.name === "Dogwise Admin" ? (v.email || v.name).split("@")[0] : v.name; };
 
 export async function setAiSettingAction(key: "formCheck" | "handoverDrafts" | "captions" | "voice" | "vaccineChecks" | "vaccineAuto" | "messages", value: CheckMode | boolean): Promise<R> {
   return audited("setAiSettingAction", { key, value }, async () => {

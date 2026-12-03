@@ -2,7 +2,7 @@ import { requireRole } from "@/lib/data";
 import { TrainerForm } from "@/components/forms";
 
 export default async function NewTrainer() {
-  await requireRole("admin");
+  await requireRole("admin", "trainers");
   return (
     <>
       <h1 className="text-h1 font-extrabold">Add a trainer</h1>

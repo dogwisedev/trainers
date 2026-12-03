@@ -7,9 +7,11 @@ import { salesTeam } from "@/lib/hubspot";
 import { sendSignInLink } from "@/lib/authEmail";
 import { userIdByEmail } from "@/lib/userLookup";
 import { runSalesSync } from "@/lib/salesSync";
+import { can } from "@/lib/access";
+import { grantPage } from "@/lib/accessData";
 
 type R = { ok: boolean; message: string };
-async function admin() { const v = await getViewer(); return v?.role === "admin" ? v : null; }
+async function admin() { const v = await getViewer(); return v?.role === "admin" && can(v, "sales") ? v : null; } // Control: needs the Sales page
 
 /** Admin: give a HubSpot sales-team member a login (they only see their own sales). */
 export async function inviteSalesAction(ownerId: string): Promise<R> {
@@ -29,6 +31,7 @@ export async function inviteSalesAction(ownerId: string): Promise<R> {
   if (p && p.role !== "sales") return { ok: false, message: `${o.name} already has a ${p.role} login.` };
   const { error } = await sb.from("profiles").upsert({ id: user.id, role: "sales", display_name: o.name, hubspot_owner_id: o.id });
   if (error) return { ok: false, message: error.message };
+  await grantPage(sb, o.email, user.id, o.name, "my_sales").catch(() => null); // Control: their page, so the login works and shows there
   try { await sendSignInLink(o.email); } catch (e) { return { ok: false, message: `Login made, but the email failed: ${(e as Error).message}` }; }
   revalidatePath("/a/sales");
   return { ok: true, message: `Sign-in link sent to ${o.email}.` };

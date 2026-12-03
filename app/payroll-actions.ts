@@ -12,11 +12,15 @@ import { BRAND_LOGO_PNG_BASE64 } from "@/lib/brandLogo";
 import { usDate, periodLabel } from "@/lib/payroll";
 import type { Result } from "./actions";
 import { checkTripRoutes } from "@/lib/tripRoutes";
+import { can } from "@/lib/access";
 
 const DEMO: Result = { ok: false, message: "Demo mode: connect Supabase to save payroll." };
+// Control (lib/access.ts): everything to do with pay needs the Payslips page
+const NO_PAGE = "You don't have the Payslips page. Ask Alma or Sean.";
 async function admin() {
   const v = await getViewer();
   if (!v || v.role !== "admin") throw new Error("Admins only.");
+  if (!can(v, "payslips")) throw new Error(NO_PAGE);
   return v;
 }
 
@@ -324,6 +328,7 @@ export async function restoreLineAction(payslipId: string, lineKey: string): Pro
   try {
     const v = await getViewer();
     if (!v || v.role !== "admin") return { ok: false, message: "Admins only." };
+    if (!can(v, "payslips")) return { ok: false, message: NO_PAGE };
     if (isDemo()) return { ok: false, message: "Demo mode." };
     const sb = serverClient();
     const { data } = await sb.from("payslips").select("id, status, skip_keys").eq("id", payslipId).maybeSingle();

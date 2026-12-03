@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { TowerStrip } from "@/components/TowerStrip";
 import { requireRole } from "@/lib/data";
 import { buildTodo, todoTotal } from "@/lib/todo";
-import { LOG_VIEWERS } from "@/lib/audit";
+import { logOk } from "@/lib/audit";
 import { isPayMonday, periodLabel } from "@/lib/payroll";
 import { todayIso } from "@/lib/dates";
 import { isDemo, serviceClient } from "@/lib/supabase";
@@ -18,7 +18,7 @@ export const maxDuration = 60;
 
 // Admin home: one list of everything that needs a person, most urgent first. Each line has one obvious button.
 export default async function ToDo() {
-  const v = await requireRole("admin");
+  const v = await requireRole("admin", "todo");
   const today = todayIso();
   const [todo, moves] = await Promise.all([buildTodo(), movesBetween(today, today).catch(() => [])]);
   const total = todoTotal(todo);
@@ -30,7 +30,7 @@ export default async function ToDo() {
           <p className="mt-1 text-ink-soft">{total ? `${total} thing${total > 1 ? "s" : ""} need a person. Most urgent first.` : "Nothing needs you right now."}</p>
         </div>
         <div className="flex gap-2">
-          {v.email && LOG_VIEWERS().includes(v.email.toLowerCase()) && <Link prefetch={false} href="/a/log" className="btn-ghost h-10 min-h-0 shrink-0 px-3.5 text-body">Activity log</Link>}
+          {logOk(v) && <Link prefetch={false} href="/a/log" className="btn-ghost h-10 min-h-0 shrink-0 px-3.5 text-body">Activity log</Link>}
           <Link prefetch={false} href="/a/bookings/new" className="btn-ink h-10 min-h-0 shrink-0 px-3.5 text-body"><Plus size={17} />Book a dog</Link>
         </div>
       </div>

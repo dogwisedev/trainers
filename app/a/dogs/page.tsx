@@ -19,7 +19,7 @@ const STATE_CODES = ["AL","AK","AZ","AR","CA","CO","CT","DE","DC","FL","GA","HI"
 // Admin: every dog. Tabs (In care / Upcoming / Finished / Cancelled / Standby), then Search · Views · Filters, then one card
 // per dog that says in words what's going on. Export CSV gives exactly what's on screen.
 export default async function Dogs({ searchParams }: { searchParams: Record<string, string | undefined> }) {
-  await requireRole("admin");
+  await requireRole("admin", "dogs");
   const today = todayIso();
   const notBooked = searchParams.f === "notbooked";
   const standby = searchParams.f === "standby" || notBooked; // both are lists of deals, not bookings: no filters or export

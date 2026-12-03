@@ -7,7 +7,7 @@ import { Empty } from "@/components/ui";
 
 // Archive: every past pay run. The current one lives in Trainers → Payslips.
 export default async function PayRuns() {
-  await requireRole("admin");
+  await requireRole("admin", "payslips");
   const current = await currentRunDate();
   // Archived = every payslip approved (or an older run with nothing in it)
   const runs = (await listRuns()).filter((r) => r.submit_date !== current && (r.count === 0 ? r.submit_date < current : r.approved === r.count));
