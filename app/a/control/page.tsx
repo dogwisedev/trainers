@@ -28,7 +28,7 @@ export default async function Control() {
   return (
     <div className="space-y-4">
       <Link prefetch={false} href="/a/account" className="inline-flex items-center gap-1 text-small font-semibold text-ink-soft hover:text-ink"><ChevronLeft size={16} />Your account</Link>
-      <div><h1 className="text-h1 font-extrabold leading-tight">Control</h1><p className="text-body text-ink-soft">Only you and Sean see this. Who can open which page, locking a login, and adding or removing a person. The people come from HubSpot&apos;s users, plus anyone you add by hand.</p></div>
+      <h1 className="text-h1 font-extrabold leading-tight">Control</h1>
       {!data.ready
         ? <p className="panel p-5 text-body">Run <b>supabase/migrations/075_control.sql</b> in Supabase first. Until then nothing has changed: every admin has every office page.</p>
         : <ControlPanel staff={data.staff} others={data.others} pages={PAGES.map((p) => ({ key: p.key, label: p.label, what: p.what }))} feed={feed && !feed.ok ? feed.note : ""} />}
