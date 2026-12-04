@@ -136,11 +136,11 @@ export async function syncProgramStatus(sb: SupabaseClient = serviceClient(), no
     if (isPicked && !isDropped) {
       const chatId = chatOfDeal.get(dealId), mine = open.filter((i) => group.some((b) => b.id === i.booking_id) || (chatId && i.chat_id === chatId));
       const needs = mine.some((i) => ["client_waiting", "client_pileup", "trainer_report"].includes(i.kind));
-      // A check the office marked Missed is settled (off To do and the late list, kept for the deduction): it no longer keeps
-      // the deal on Warning. Its "Weekly report #n received" box still says No.
-      const settled = (b: B, week: number) => reports.some((r) => r.booking_id === b.id && r.kind === "weekly" && r.week_number === week && r.status === "missed");
-      const lateForm = forms.some((b) => weeklyWindows(b.start_date, b.end_date).some((w) => !beforeApp(w) && !settled(b, w.week) && received(b, reports, "weekly", w.week, w.deadline, now) === "No"));
-      const warn = mine.some((i) => i.kind === "trainer_silent") || lateForm;
+      // Warning is on To do's clock: the trainer has gone quiet, or a form is late and the app's two reminders have run out,
+      // so the office has the item (form_chase). Until then the app is still reminding the trainer itself and the deal says
+      // All good. A form that comes in, or is marked Missed or Not needed, closes its item, so the Warning clears with it.
+      // The "Weekly report #n received" boxes still say No from the deadline.
+      const warn = mine.some((i) => i.kind === "trainer_silent" || i.kind === "form_chase");
       put("ongoing", needs ? "Needs attention" : warn ? "Warning" : "All good");
       if (!/^monitoring$/i.test(String(cur.needs_attention_status || "").trim())) {
         const waitingOnClient = mine.some((i) => i.kind === "not_ready");
