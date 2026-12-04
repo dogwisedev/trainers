@@ -71,7 +71,7 @@ export async function syncProgramStatus(sb: SupabaseClient = serviceClient(), no
   const has = (b: B, kind: string) => reports.some((r) => r.booking_id === b.id && r.kind === kind && !!r.submitted_at);
   const picked = (g: B[]) => g.every((b) => pickedUp(b, has(b, "intake"))), dropped = (g: B[]) => g.every((b) => droppedOff(b, has(b, "handover")));
   // Deals the app may have moved too early (by date): read their history once, to undo only the app's own changes
-  const suspects = dealIds.filter((id) => { const g = bookings.filter((b) => b.hubspot_deal_id === id), c = current.get(id) || {}; return !picked(g) && (/^ongoing$/i.test(String(c.client_status || "").trim()) || !!c.ongoing); });
+  const suspects = dealIds.filter((id) => { const g = bookings.filter((b) => b.hubspot_deal_id === id), c = current.get(id) || {}; return (!picked(g) && (/^ongoing$/i.test(String(c.client_status || "").trim()) || !!c.ongoing)) || (dropped(g) && !!c.ongoing); });
   const history = suspects.length ? await readDealHistory(suspects, ["client_status", "ongoing"]).catch(() => new Map()) : new Map();
   const appWrote = (h: { value: string; timestamp: string; sourceType?: string }[] | undefined) => !!h?.length && h[0].sourceType === "INTEGRATION" && h[0].timestamp >= APP_SINCE;
   const chatRows = (chats || []) as { id: string; deal_key: string; client_user_id: string | null; status: string }[];
@@ -136,7 +136,10 @@ export async function syncProgramStatus(sb: SupabaseClient = serviceClient(), no
     if (isPicked && !isDropped) {
       const chatId = chatOfDeal.get(dealId), mine = open.filter((i) => group.some((b) => b.id === i.booking_id) || (chatId && i.chat_id === chatId));
       const needs = mine.some((i) => ["client_waiting", "client_pileup", "trainer_report"].includes(i.kind));
-      const lateForm = forms.some((b) => weeklyWindows(b.start_date, b.end_date).some((w) => !beforeApp(w) && received(b, reports, "weekly", w.week, w.deadline, now) === "No"));
+      // A check the office marked Missed is settled (off To do and the late list, kept for the deduction): it no longer keeps
+      // the deal on Warning. Its "Weekly report #n received" box still says No.
+      const settled = (b: B, week: number) => reports.some((r) => r.booking_id === b.id && r.kind === "weekly" && r.week_number === week && r.status === "missed");
+      const lateForm = forms.some((b) => weeklyWindows(b.start_date, b.end_date).some((w) => !beforeApp(w) && !settled(b, w.week) && received(b, reports, "weekly", w.week, w.deadline, now) === "No"));
       const warn = mine.some((i) => i.kind === "trainer_silent") || lateForm;
       put("ongoing", needs ? "Needs attention" : warn ? "Warning" : "All good");
       if (!/^monitoring$/i.test(String(cur.needs_attention_status || "").trim())) {
@@ -160,7 +163,10 @@ export async function syncProgramStatus(sb: SupabaseClient = serviceClient(), no
         if (appWrote(h)) { const before = String(h![1]?.value || "Not started"); const v = optionValue(defs.get("client_status"), before) ?? ""; want.client_status = v; out.reverted++; }
       }
     }
-    // The health field ("Ongoing": All good / Warning) only means anything while the dog is in care
+    // The health field ("Ongoing": All good / Warning) only means anything while the dog is in care. Once the dog is home,
+    // what the app last wrote there is cleared, once (it used to stay: Warning on finished programs). A value someone sets
+    // by hand after that is theirs: the app doesn't touch it again.
+    if (isDropped && cur.ongoing) { const h = history.get(dealId)?.ongoing; if (appWrote(h)) want.ongoing = ""; }
     if (!isPicked && cur.ongoing) { const h = history.get(dealId)?.ongoing; if (appWrote(h)) { want.ongoing = String(h![1]?.value || ""); out.reverted++; } }
     // Point of Contact: the trainer's POC, when it matches one of HubSpot's names and the deal has none yet
     if (!cur.point_of_contact) {

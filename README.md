@@ -417,6 +417,12 @@ Pulse opens on **Overview**: six questions, each one number for the range agains
 - **More** holds the Office lists, Where the work goes, and AI and automation, unchanged. Sales is unchanged. The Claude connector's Pulse is unchanged.
 - Until `076_chat_opens.sql` is run, App use says so and everything else works.
 
+## HubSpot "Ongoing" (All good / Warning / Needs attention): two fixes (Dec 4)
+The app writes the deal's Ongoing field while the dog is in care (`lib/programSync.ts`).
+- **A weekly check marked Missed no longer keeps the deal on Warning.** In the app it's settled (off To do and the late list, kept for the deduction), but the sync still counted it as late, so the deal said Warning until the dog went home. Its "Weekly report #n received" box still says No.
+- **Once the dog is home, the app clears what it last wrote there**, once (HubSpot's history must say the last change was the app's). It used to stay, so finished programs said Warning. A value someone sets by hand after that is left alone. This reaches deals whose program ended in the last 30 days; older leftovers (mostly set by hand before the app) are untouched.
+While the dog is in care the app still owns the field, so changing it by hand in HubSpot is undone on the next run.
+
 ## Postponed and booked again: the chat and the dogs follow (Dec 4)
 A dog postponed (its booking is cancelled, the deal goes on Standby) and booked again later, often with another trainer, has a cancelled booking left on the deal for each time. Two things went wrong with that, both fixed:
 - **The chat stayed with the old trainer until pickup day**, so the new trainer couldn't write to the client before pickup (Lexi: booked with Nicole, chat still Devon's). Now the chat belongs to the trainer who has the dog today, or before pickup to the trainer of the next booking that isn't cancelled (`chatOwner` in `lib/chatOrder.ts`). It moves when the booking is made (`lib/chat.ts`) and on every 10-minute chat check, which also catches chats already stuck. A split (trainer change mid-training) still moves on the change day.
