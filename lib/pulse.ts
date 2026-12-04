@@ -11,6 +11,10 @@ import { chargeOutcomes, stripeConfigured } from "./stripe";
 import { stateOf, US_TILES } from "./usTiles";
 import { buildTodo } from "./todo";
 import { dayET, delta, median, percentile, replyRuns, shrink, wilsonLower } from "./pulseMath";
+import { overview, type Overview } from "./pulseOverview";
+import { unpackUse, useView, type SUsePacked, type UseView } from "./pulseUseView";
+import { buildUsePart } from "./pulseUseData";
+import { logOk } from "./audit";
 
 // Pulse (the dashboard). One SNAPSHOT is pulled: the last 90 days plus the 90 before them (for comparisons), from the app's
 // tables, HubSpot and Stripe, squeezed into a compact shape and kept for an hour. Every range and view is then worked out
@@ -19,7 +23,9 @@ import { dayET, delta, median, percentile, replyRuns, shrink, wilsonLower } from
 // Eastern, medians not averages. Costs use only deals that carry Bark credits. Supabase returns at most 1,000 rows per
 // request, so every read is paged (see `all`).
 
-export type View = "office" | "trainers" | "sales" | "work" | "auto";
+/** overview = the front page (six questions); app = who opens their chats; office, work and auto sit under "More". */
+export type View = "overview" | "trainers" | "app" | "sales" | "office" | "work" | "auto";
+export const VIEW_KEYS: View[] = ["overview", "trainers", "app", "sales", "office", "work", "auto"];
 /** key: the preset, or the nearest one for a custom range (some HubSpot figures are only counted per preset); exact: a preset was used as is. */
 export type Range = { from: string; to: string; prevFrom: string; prevTo: string; days: number; label: string; key: string; exact: boolean };
 export const PRESETS: { key: string; label: string; days: number }[] = [
@@ -42,7 +48,7 @@ export function pulseRange(q: { r?: string; from?: string; to?: string }, today 
 
 // ── The snapshot ─────────────────────────────────────────────────────────────
 type SBooking = { id: string; t: string; deal: string | null; dog: string; client: string; start: string; end: string; status: string; created: string; cancelledOn: string | null; reason: string | null; note: string | null };
-type SChat = { id: string; deal: string; t: string | null; quiet: boolean; joined: boolean; client: string; title: string };
+type SChat = { id: string; deal: string; t: string | null; quiet: boolean; joined: boolean; client: string; title: string; cu?: string | null }; // cu = the client's login
 type SRun = { d: string; m: number; by: "t" | "a" };
 type SInc = { c: string | null; b: string | null; k: string; d: string; open: boolean; title: string; detail: string; hrs: number | null; byHand: boolean; by: string }; // hrs: open → cleared; by: who
 type SAct = { who: string; raw: string; a: "done" | "approved" | "sentback" | "took"; t: number; kind: string }; // one Done / Approve / Send back from the activity log; raw = the login's name
@@ -65,6 +71,8 @@ export type Snapshot = {
     owners: { id: string; name: string }[]; ownerCounts: OwnerCounts; sourceCounts: SourceCounts; emailsLogged: boolean; sample: number;
   };
   failed: { customer: string; amount: number; day: string }[] | null; // customers whose LAST card attempt in the window failed
+  /** App use (migration 076): who opened their chats on which days, sign-ins, problems. Missing on a snapshot from before it. */
+  use?: SUsePacked | null;
 };
 
 /** Every row, 1,000 at a time (Supabase's cap per request). */
@@ -129,7 +137,7 @@ export async function buildAppPart(sb: SupabaseClient = serviceClient()): Promis
     builtAt: new Date().toISOString(), today, from, points, ms: Date.now() - t0, notes,
     bookings: bks.map((b) => ({ id: b.id, t: b.trainer_id, deal: b.hubspot_deal_id, dog: b.dog_name || "Dog", client: b.client_name, start: b.start_date, end: b.end_date, status: b.status, created: day(b.created_at), cancelledOn: b.cancelled_at ? day(b.cancelled_at) : null, reason: b.cancel_reason, note: b.cancel_note })),
     trainers: trs.map((t) => ({ id: t.id, name: t.name, cap: Number(t.capacity || 0), active: !!t.active, state: clean(t.state).toUpperCase() })),
-    chats: chats.map((c) => ({ id: c.id, deal: c.deal_key, t: c.trainer_id, quiet: !!c.quiet_at, joined: joined.has(c.id), client: c.client_name || "", title: c.title || "" })),
+    chats: chats.map((c) => ({ id: c.id, deal: c.deal_key, t: c.trainer_id, quiet: !!c.quiet_at, joined: joined.has(c.id), client: c.client_name || "", title: c.title || "", cu: c.client_user_id })),
     postDays, runs, lastStaff,
     incidents: incs.map((i) => {
       const bk = i.booking_id ? bks.find((b) => b.id === i.booking_id) : null, ch = i.chat_id ? chats.find((c) => c.id === i.chat_id) : null;
@@ -216,22 +224,23 @@ export async function buildStripePart(): Promise<{ failed: Snapshot["failed"]; p
 /** The whole snapshot: the three parts built in parallel. */
 export async function buildSnapshot(sb: SupabaseClient = serviceClient()): Promise<Snapshot> {
   const t0 = Date.now();
-  const [app, h, st] = await Promise.all([buildAppPart(sb), buildHsPart(), buildStripePart()]);
-  return { ...app, hs: h.hs, failed: st.failed, points: app.points + h.points + st.points, ms: Date.now() - t0, notes: [...app.notes, ...h.notes, ...st.notes] };
+  const [app, h, st, use] = await Promise.all([buildAppPart(sb), buildHsPart(), buildStripePart(), buildUsePart(sb)]);
+  return { ...app, hs: h.hs, failed: st.failed, use, points: app.points + h.points + st.points + use.points, ms: Date.now() - t0, notes: [...app.notes, ...h.notes, ...st.notes] };
 }
 
 // Each part is cached on its own (an hour; Refresh drops all three), and they're built in parallel, so the first load is as slow as the slowest part, not the sum.
-const appCached = unstable_cache(async () => buildAppPart(), ["pulse-app-v4"], { revalidate: 3600, tags: ["pulse"] });
+const appCached = unstable_cache(async () => buildAppPart(), ["pulse-app-v5"], { revalidate: 3600, tags: ["pulse"] });
 const hsCached = unstable_cache(async () => buildHsPart(), ["pulse-hs-v4"], { revalidate: 3600, tags: ["pulse"] });
 const stripeCached = unstable_cache(async () => buildStripePart(), ["pulse-stripe-v4"], { revalidate: 3600, tags: ["pulse"] });
+const useCached = unstable_cache(async () => buildUsePart(), ["pulse-use-v1"], { revalidate: 3600, tags: ["pulse"] });
 // The last snapshot that loaded, kept in this server instance: if a rebuild fails (a dropped database connection, HubSpot
 // slow), Pulse shows it with a note instead of "Failed to load", and the next open rebuilds again.
 let lastGood: Snapshot | null = null;
 export async function snapshotCached(): Promise<Snapshot> {
   const t0 = Date.now();
   try {
-    const [app, h, st] = await Promise.all([appCached(), hsCached(), stripeCached()]);
-    lastGood = { ...app, hs: h.hs, failed: st.failed, points: app.points + h.points + st.points, ms: app.ms + (Date.now() - t0), notes: [...app.notes, ...h.notes, ...st.notes] };
+    const [app, h, st, use] = await Promise.all([appCached(), hsCached(), stripeCached(), useCached()]);
+    lastGood = { ...app, hs: h.hs, failed: st.failed, use, points: app.points + h.points + st.points + use.points, ms: app.ms + (Date.now() - t0), notes: [...app.notes, ...h.notes, ...st.notes] };
     return lastGood;
   } catch (e) {
     if (lastGood) return { ...lastGood, notes: [...lastGood.notes, `Couldn't refresh just now (${(e as Error).message.slice(0, 120)}): this is the last snapshot that loaded. Open Pulse again to retry.`] };
@@ -269,7 +278,9 @@ export type SalesView = {
   planLost: { n: number; amount: number }; failed: { n: number; amount: number } | null; coverage: { n: number; amount: number; where: string[]; bySource: { source: string; n: number }[] };
   sample: number; countKey: string;
 };
-export type Pulse = { range: Range; view: View; tiles: Tile[]; cards: Card[]; trainers: TrainerRow[]; office: OfficeView | null; sales: SalesView | null; notes: string[]; stats: { points: number; ms: number; at: string } };
+/** What's open this minute, whatever range is picked (the Overview's "Right now"). */
+export type NowCounts = { silent24: number; waiting: number; lateForms: number };
+export type Pulse = { range: Range; view: View; tiles: Tile[]; cards: Card[]; trainers: TrainerRow[]; office: OfficeView | null; sales: SalesView | null; overview: Overview | null; use: UseView | null; rightNow: NowCounts | null; notes: string[]; stats: { points: number; ms: number; at: string } };
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const pct = (k: number, n: number) => (n ? Math.round((k / n) * 100) : null);
@@ -281,7 +292,8 @@ function careDaysIn(b: { start: string; end: string }, from: string, to: string,
 }
 
 /** What a period of the snapshot adds up to. */
-function period(s: Snapshot, from: string, to: string) {
+export type Period = ReturnType<typeof period>;
+export function period(s: Snapshot, from: string, to: string) {
   const live = s.bookings.filter((b) => b.status !== "cancelled");
   const chatByDeal = new Map(s.chats.map((c) => [c.deal, c])), chatById = new Map(s.chats.map((c) => [c.id, c]));
   const chatOf = (b: SBooking) => chatByDeal.get(b.deal || "") || chatByDeal.get(b.id) || null;
@@ -347,11 +359,17 @@ function summaryOf(t: { updateRate: number | null; replyMedian: number | null; r
   const s = bits.join(", "); return s.charAt(0).toUpperCase() + s.slice(1) + ".";
 }
 
-export async function pulse(q: { r?: string; from?: string; to?: string; v?: string; state?: string }, s?: Snapshot): Promise<Pulse> {
+type PulseQuery = { r?: string; from?: string; to?: string; v?: string; state?: string };
+type PulseWho = { email?: string; pages?: string[] } | null;
+export async function pulse(q: PulseQuery, s?: Snapshot, who?: PulseWho): Promise<Pulse> {
   const snap = s || await snapshotCached();
+  if (isDemo()) return { range: pulseRange(q, snap.today), view: VIEW_KEYS.find((x) => x === q.v) || "office", tiles: [], cards: [], trainers: [], office: null, sales: null, overview: null, use: null, rightNow: null, notes: ["Demo mode: no data."], stats: { points: 0, ms: 0, at: snap.builtAt } };
+  return pulseFrom(q, snap, who);
+}
+/** Every view, worked out from a snapshot. */
+export async function pulseFrom(q: PulseQuery, snap: Snapshot, who?: PulseWho): Promise<Pulse> {
   const t0 = Date.now(), range = pulseRange(q, snap.today), notes = [...snap.notes];
-  const view: View = (["office", "trainers", "sales", "work", "auto"] as View[]).find((x) => x === q.v) || "office";
-  if (isDemo()) return { range, view, tiles: [], cards: [], trainers: [], office: null, sales: null, notes: ["Demo mode: no data."], stats: { points: 0, ms: 0, at: snap.builtAt } };
+  const view: View = VIEW_KEYS.find((x) => x === q.v) || "office";
   const now = period(snap, range.from, range.to), prev = period(snap, range.prevFrom, range.prevTo), base = period(snap, addDays(snap.today, -(SPAN - 1)), snap.today);
   const { live, chatOf, chatById } = now;
   const tName = (id: string) => snap.trainers.find((t) => t.id === id)?.name || "Trainer";
@@ -402,7 +420,7 @@ export async function pulse(q: { r?: string; from?: string; to?: string; v?: str
 
   // Office
   let office: OfficeView | null = null;
-  if (view === "office") {
+  if (view === "office" || view === "overview") {
     const careNow = live.filter((b) => b.start <= range.to && b.end > range.to), chatsNow = careNow.map(chatOf).filter((c): c is SChat => !!c && !c.quiet);
     const joined = chatsNow.filter((c) => c.joined).length, nowMs = Date.now();
     const silent24 = careNow.flatMap((b) => { const c = chatOf(b); if (!c || c.quiet) return []; const last = snap.lastStaff[c.id] ? Date.parse(snap.lastStaff[c.id]) : Date.parse(`${b.start}T12:00:00Z`); const hours = Math.round((nowMs - last) / 3600000); return hours >= 24 ? [{ dog: b.dog, client: b.client, trainer: tName(b.t), hours, href: `/a/chats/${c.id}` }] : []; }).sort((a, b) => b.hours - a.hours);
@@ -535,5 +553,10 @@ export async function pulse(q: { r?: string; from?: string; to?: string; v?: str
   }
   if (!cards.length) cards.push({ tone: "mint", title: "Nothing needs a decision in this range", evidence: "Everything is inside its usual bands." });
 
-  return { range, view, tiles, cards: cards.slice(0, 5), trainers, office, sales, notes, stats: { points: snap.points, ms: snap.ms + (Date.now() - t0), at: snap.builtAt } };
+  // The front page and App use (lib/pulseOverview.ts, lib/pulseUseView.ts)
+  const ov = view === "overview" ? overview(snap, range, FORMS_CUTOVER, (f, t) => period(snap, f, t), now, prev) : null;
+  const rightNow: NowCounts | null = office ? { silent24: office.silent24.length, waiting: waitingNow, lateForms: office.counts.late } : null;
+  const use = (view === "app" || view === "overview") && snap.use ? useView({ use: unpackUse(snap.use), today: snap.today, range, now, prev, trainers: snap.trainers, chats: snap.chats, canSeeLog: logOk(who) }) : null;
+
+  return { range, view, tiles, cards: cards.slice(0, 5), trainers, office, sales, overview: ov, use, rightNow, notes, stats: { points: snap.points, ms: snap.ms + (Date.now() - t0), at: snap.builtAt } };
 }

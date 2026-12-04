@@ -9,6 +9,7 @@ import { AppSetup } from "@/components/AppSetup";
 import { SignOutButton } from "@/components/SignOutButton";
 import { TourInvite } from "@/components/TrainerTour";
 import { BrandLogo } from "@/components/BrandLogo";
+import { AppBadge } from "@/components/AppBadge";
 
 const ICONS = { home: Home, calendar: CalendarDays, messages: MessageCircle, profile: UserRound, grid: LayoutGrid, users: Users, pay: Wallet, reports: ClipboardList, chats: MessagesSquare, alert: TriangleAlert, paw: PawPrint, todo: ListChecks, sales: TrendingUp };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; also?: string[] };
@@ -24,6 +25,7 @@ export function Shell({ nav, who, children, demo, accountHref, needsPassword, he
   const isActive = (href: string) => (/^\/[atcs]$/.test(href) ? path === href || also(href) : path.startsWith(here(href)) || also(href));
   return (
     <div className="md:flex">
+      <AppBadge n={demo ? 0 : nav.reduce((n, x) => n + (x.badge || 0), 0)} />
       {/* Desktop rail */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-white p-5 md:flex">
         <Brand />
@@ -53,6 +55,8 @@ export function Shell({ nav, who, children, demo, accountHref, needsPassword, he
           <Brand small />
           {headerActions && (
             <div className="flex items-center">
+              {pulse && <Link prefetch={false} href="/a/pulse" className="grid h-11 w-11 place-items-center rounded-full text-ink-soft" aria-label="Pulse"><Activity size={18} /></Link>}
+              {control && <Link prefetch={false} href="/a/control" className="grid h-11 w-11 place-items-center rounded-full text-ink-soft" aria-label="Control"><ShieldCheck size={18} /></Link>}
               <Link prefetch={false} href={accountHref} className="grid h-11 w-11 place-items-center rounded-full text-ink-soft" aria-label="Your account"><KeyRound size={18} /></Link>
               <SignOutButton variant="icon" />
             </div>

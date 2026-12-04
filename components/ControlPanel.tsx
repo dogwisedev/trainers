@@ -8,7 +8,7 @@ import type { OtherLock, StaffEntry } from "@/lib/accessData";
 
 type Page = { key: string; label: string; what: string };
 const TAG: Record<StaffState, { text: string; cls: string }> = {
-  owner: { text: "Owner", cls: "bg-ink text-white" }, on: { text: "HubSpot user", cls: "bg-ok-wash text-ok" }, off: { text: "No pages", cls: "bg-paper text-ink-soft" },
+  owner: { text: "Night's Watch", cls: "bg-ink text-white" }, on: { text: "HubSpot user", cls: "bg-ok-wash text-ok" }, off: { text: "No pages", cls: "bg-paper text-ink-soft" },
   no_login: { text: "No login yet", cls: "bg-paper text-ink-soft" }, flagged: { text: "Not a HubSpot user", cls: "bg-heart text-white" },
   left: { text: "Left HubSpot: access off", cls: "bg-heart text-white" }, locked: { text: "Locked", cls: "bg-heart text-white" }
 };
@@ -91,7 +91,7 @@ function Person({ s, pages, say }: { s: StaffEntry; pages: Page[]; say: (r: { ok
         </div>
         {!owner && s.userId && (s.lock ? <Unlock userId={s.userId} say={say} /> : !locking && <button type="button" className="btn-ghost h-9 min-h-0 px-3 text-small" onClick={() => setLocking(true)}><LockIcon size={15} />Lock</button>)}
       </div>
-      {owner ? <p className="mt-2 text-small text-ink-soft">Every page, and Control. Set in the code, so it can&apos;t be changed or locked from here.</p> : (
+      {owner ? <p className="mt-2 text-small text-ink-soft">Watches over everything: every page, and Control. Set in the code, so it can&apos;t be changed or locked from here.</p> : (
         <>
           <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={`Pages for ${s.name}`}>
             {pages.map((p) => { const on = ticked.includes(p.key), dim = p.key === "my_sales" && office; return (

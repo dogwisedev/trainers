@@ -100,6 +100,29 @@ export function ChatThread(p: { chatId: string; me: Me; initial: ChatMsg[]; hasM
     else await sb.from("chat_reads").upsert({ chat_id: chatId, user_id: meRef.current.userId, last_read_at: new Date().toISOString() }, { onConflict: "chat_id,user_id" });
   }, [sb, chatId]);
 
+  // Pulse → App use: one line each time this chat screen is opened (migration 076), and again when they come back to it
+  // after 10 minutes away. "?n=1" on the address means a notification brought them here (public/sw.js adds it).
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (!sb) return;
+    const log = (via: "push" | "self") => {
+      if (Date.now() - openedAt.current < 10 * 60e3) return;
+      openedAt.current = Date.now();
+      let installed: boolean | null = null;
+      try { installed = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true; } catch { /* unknown */ }
+      sb.from("chat_opens").insert({ chat_id: chatId, user_id: meRef.current.userId, via, installed }).then(() => {}, () => {});
+    };
+    let via: "push" | "self" = "self";
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.get("n") === "1") { via = "push"; u.searchParams.delete("n"); window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash); }
+    } catch { /* leave the address alone */ }
+    log(via);
+    const back = () => { if (document.visibilityState === "visible") log("self"); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [sb, chatId]);
+
   const latest = useRef(""); latest.current = msgs.filter((m) => !m.local).reduce((t, m) => (m.created_at > t ? m.created_at : t), "");
   const fetchSince = useCallback(async () => {
     if (!sb) return;

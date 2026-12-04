@@ -6,18 +6,21 @@ import { WorkPanel } from "@/components/WorkPanel";
 import { TodoAge } from "@/components/TodoAge";
 import { TrainerWins } from "@/components/TrainerWins";
 import { PulseRefresh } from "@/components/PulseRefresh";
-import type { Card, OfficeView, Pulse, SalesView, Tile, TrainerRow, View } from "@/lib/pulse";
+import type { Card, OfficeView, Pulse, SalesView, Tile, View } from "@/lib/pulse";
+import { dayLabel } from "@/lib/pulseOverview";
+import { AppUse, ChartCard, NowStrip, sortTrainers, TRAINER_SORTS, TrainerShort, TrainerTable, Verdict, WHO_FILTERS } from "@/components/PulseNew";
 import { PRESETS } from "@/lib/pulse";
-import { minutesLabel } from "@/lib/pulseMath";
 import { US_COLS, US_ROWS, US_TILES } from "@/lib/usTiles";
 
-// Pulse: Office (clients and the link to trainers), Trainers (how each is doing), Sales (leads, conversion, cost, history).
-// Mobile first: cards scroll sideways, tiles two across, the map is a grid of state squares, the chart is plain SVG bars.
+// Pulse. Overview: six questions, each a number for the range against the days before, with a bar a week. Trainers: one
+// line each. App use: who opens their chats, and the problems people hit. Sales. More: the office lists, where the work
+// goes, AI and automation. Mobile first: one chart per row, tabs scroll sideways.
 
-type Q = { r?: string; from?: string; to?: string; v?: string; state?: string };
+type Q = { r?: string; from?: string; to?: string; v?: string; state?: string; s?: string; who?: string };
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const VIEWS: { key: View; label: string }[] = [{ key: "office", label: "Office" }, { key: "trainers", label: "Trainers" }, { key: "sales", label: "Sales" }, { key: "work", label: "Where the work goes" }, { key: "auto", label: "AI and automation" }];
-const href = (q: Q, patch: Partial<Q>) => { const p = new URLSearchParams(); const all = { ...q, ...patch }; for (const k of ["v", "r", "from", "to", "state"] as const) if (all[k]) p.set(k, all[k]!); const s = p.toString(); return s ? `/a/pulse?${s}` : "/a/pulse"; };
+const TABS: { key: View; label: string }[] = [{ key: "overview", label: "Overview" }, { key: "trainers", label: "Trainers" }, { key: "app", label: "App use" }, { key: "sales", label: "Sales" }, { key: "office", label: "More" }];
+const MORE: { key: View; label: string }[] = [{ key: "office", label: "Office lists" }, { key: "work", label: "Where the work goes" }, { key: "auto", label: "AI and automation" }];
+const href = (q: Q, patch: Partial<Q>) => { const p = new URLSearchParams(); const all = { ...q, ...patch }; for (const k of ["v", "r", "from", "to", "state", "s", "who"] as const) if (all[k]) p.set(k, all[k]!); const s = p.toString(); return s ? `/a/pulse?${s}` : "/a/pulse"; };
 function dlt(now: number, before: number, pctMode: boolean): { text: string; up: boolean | null } {
   if (before === 0) return { text: now ? "new" : "same", up: now ? true : null };
   const d = now - before; if (!d) return { text: "same", up: null };
@@ -56,7 +59,7 @@ function CardView({ c }: { c: Card }) {
   return c.href ? <Link prefetch={false} href={c.href} className={cls}>{inner}</Link> : <div className={cls}>{inner}</div>;
 }
 const Bar = ({ v, tone = "bg-lav" }: { v: number | null; tone?: string }) => <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper"><div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(0, Math.min(100, v ?? 0))}%` }} /></div>;
-const H = ({ children, n }: { children: React.ReactNode; n?: number }) => <h2 className="mb-2 mt-5 text-lead font-extrabold first:mt-0">{children}{n !== undefined && <span className="ml-2 text-body font-semibold text-ink-soft">{n}</span>}</h2>;
+const H = ({ children, n, id }: { children: React.ReactNode; n?: number; id?: string }) => <h2 id={id} className="mb-2 mt-5 scroll-mt-4 text-lead font-extrabold first:mt-0">{children}{n !== undefined && <span className="ml-2 text-body font-semibold text-ink-soft">{n}</span>}</h2>;
 const Empty = ({ children }: { children: React.ReactNode }) => <li className="px-4 py-3 text-small text-ink-soft">{children}</li>;
 
 // ── Office ──
@@ -82,12 +85,12 @@ function Office({ o }: { o: OfficeView }) {
             <div className="mt-3"><Bar v={joinedPct} tone="bg-fern" /></div>
             <p className="mt-2 text-small text-ink-soft">{o.joined} of {o.chats}. <Link prefetch={false} href="/a/chats?j=no" className="font-semibold underline">See who hasn&apos;t</Link></p>
           </div>
-          <H n={o.silent24.length}>No word from Dogwise for 24 h+</H>
+          <H n={o.silent24.length} id="silent">No word from Dogwise for 24 h+</H>
           <ul className="panel divide-y divide-line">
             {o.silent24.slice(0, 10).map((x) => <li key={x.href}><Link prefetch={false} href={x.href} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-paper/60"><span className="min-w-0 truncate"><b>{x.dog}</b> <span className="text-ink-soft">· {x.client} · {x.trainer}</span></span><span className={`shrink-0 text-small font-semibold tabular-nums ${x.hours >= 48 ? "text-heart" : "text-warn"}`}>{x.hours >= 48 ? `${Math.round(x.hours / 24)} d` : `${x.hours} h`}</span></Link></li>)}
             {!o.silent24.length && <Empty>Every client has heard from Dogwise in the last 24 hours.</Empty>}
           </ul>
-          <H n={o.waitingClients.length}>Clients below the promised frequency</H>
+          <H n={o.waitingClients.length} id="waiting">Clients below the promised frequency</H>
           <ul className="panel divide-y divide-line">
             {o.waitingClients.slice(0, 10).map((x) => <li key={x.href}><Link prefetch={false} href={x.href} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-paper/60"><span className="min-w-0 truncate"><b>{x.client}</b> <span className="text-ink-soft">· {x.dog}</span></span><span className="shrink-0 text-small font-semibold tabular-nums text-heart">{x.n}× waiting</span></Link></li>)}
             {!o.waitingClients.length && <Empty>No client was left waiting twice in this range.</Empty>}
@@ -148,48 +151,6 @@ function Office({ o }: { o: OfficeView }) {
       </details>
       </div>
     </>
-  );
-}
-
-// ── Trainers ──
-function Score({ t }: { t: TrainerRow }) {
-  if (t.score == null) return <div className="w-20 shrink-0 text-right"><p className="text-[22px] font-extrabold leading-none text-ink-faint">–</p><p className="mt-1 text-caption text-ink-faint">no data</p></div>;
-  const tone = t.score >= 75 ? "text-fern" : t.score >= 50 ? "text-ink" : "text-heart";
-  return (
-    <div className="w-24 shrink-0 text-right">
-      <p className={`text-[26px] font-extrabold leading-none tabular-nums ${tone}`}>{t.score}<span className="text-small font-semibold text-ink-faint">%</span></p>
-      {t.confidence === "low" && <p className="mt-1 text-caption font-semibold text-warn">Low data: may be unreliable</p>}
-      {t.unusual && <p className="mt-1 text-caption font-semibold text-warn">Unusual for this trainer (usually {t.baseline}%)</p>}
-      {t.confidence === "ok" && !t.unusual && t.baseline != null && <p className="mt-1 text-caption text-ink-faint">90-day: {t.baseline}%</p>}
-    </div>
-  );
-}
-function Trainers({ rows }: { rows: TrainerRow[] }) {
-  return (
-    <ul className="panel divide-y divide-line">
-      {rows.map((t) => (
-        <li key={t.id} className="p-4">
-          <div className="flex items-start gap-3">
-            <span className={`w-6 shrink-0 pt-1 text-center text-small font-bold tabular-nums ${t.rank ? "text-ink" : "text-ink-faint"}`}>{t.rank ?? "–"}</span>
-            <div className="min-w-0 flex-1">
-              <p className="flex items-baseline gap-2"><Link prefetch={false} href={`/a/trainers/${t.id}`} className="min-w-0 truncate font-bold hover:underline">{t.name}</Link><span className="shrink-0 text-small text-ink-soft">{t.dogs} dog{t.dogs === 1 ? "" : "s"}{t.appDogs && t.appDogs < t.dogs ? ` · ${t.appDogs} in app chats` : ""}</span></p>
-              <p className="mt-0.5 text-small text-ink-soft">{t.summary}</p>
-            </div>
-            <Score t={t} />
-          </div>
-          {(t.careDays > 0 || t.formsN > 0 || t.replyN > 0) && (
-            <div className="mt-3 grid grid-cols-3 gap-x-4 gap-y-2 md:grid-cols-6">
-              <div><p className="text-caption text-ink-faint">Daily updates</p><p className="text-body font-semibold tabular-nums">{t.updateRate == null ? "–" : `${t.updateRate}%`} <span className="text-caption font-normal text-ink-faint">{t.careDays}d</span></p><Bar v={t.updateRate} tone={(t.updateRate ?? 100) < 60 ? "bg-heart" : "bg-lav"} /></div>
-              <div><p className="text-caption text-ink-faint">Reply</p><p className="text-body font-semibold tabular-nums">{t.replyN ? minutesLabel(t.replyMedian) : "–"} <span className="text-caption font-normal text-ink-faint">{t.replyN || ""}</span></p></div>
-              <div><p className="text-caption text-ink-faint">Forms on time</p><p className="text-body font-semibold tabular-nums">{t.formsOnTime == null ? "–" : `${t.formsOnTime}%`} <span className="text-caption font-normal text-ink-faint">{t.formsN || ""}</span></p></div>
-              <div><p className="text-caption text-ink-faint">Reminders needed</p><p className={`text-body font-semibold tabular-nums ${t.reminders + 3 * t.alerts >= 10 ? "text-heart" : ""}`}>{t.reminders}{t.alerts > 0 && <span className="text-caption font-normal text-ink-faint"> +{t.alerts} office</span>}</p></div>
-              <div><p className="text-caption text-ink-faint">Kennels used</p><p className="text-body font-semibold tabular-nums">{t.utilisation == null ? "–" : `${t.utilisation}%`} <span className="text-caption font-normal text-ink-faint">{t.cap ? `of ${t.cap}` : ""}</span></p>{t.utilisation != null && <Bar v={t.utilisation} tone="bg-fern" />}</div>
-              <div><p className="text-caption text-ink-faint">Days off</p><p className={`text-body font-semibold tabular-nums ${t.daysOff >= 7 ? "text-warn" : ""}`}>{t.daysOff}{t.offNote && <span className="block text-caption font-normal text-ink-faint">{t.offNote}</span>}</p></div>
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -303,48 +264,84 @@ function Sales({ s, q }: { s: SalesView; q: Q }) {
 
 export function PulseView({ p, q, people = false }: { p: Pulse; q: Q; people?: boolean }) {
   const active = q.from ? "custom" : (q.r || "14d");
-  const tile = (k: string) => p.tiles.find((t) => t.key === k)!;
-  const keys = p.view === "office" ? ["update", "team", "waiting", "todo", "care"] : p.view === "trainers" ? ["update", "reply", "forms", "waiting"] : [];
+  const more = MORE.some((m) => m.key === p.view);
+  const scored = p.trainers.filter((t) => t.score != null && t.confidence !== "none"), busy = p.trainers.filter((t) => t.careDays > 0 || t.formsN > 0 || t.replyN > 0);
+  const sort = q.s || "hand", who = WHO_FILTERS.some(([k]) => k === q.who) ? q.who! : "all";
+  const o = p.overview;
   return (
     <>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-h1 font-extrabold leading-tight">Pulse</h1>
-          <p className="text-body text-ink-soft">{p.range.label} · compared with the {p.range.days} days before</p>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-ink-faint">
-            <span>Snapshot of {p.stats.points.toLocaleString("en-US")} data points, taken {new Date(p.stats.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET</span>
-            <PulseRefresh />
-            {people && <Link prefetch={false} href="/a/pulse/people" aria-label="More" className="px-1 text-ink-faint/40 hover:text-ink-soft">·</Link>}
-          </p>
+          <p className="text-body text-ink-soft">{dayLabel(p.range.from)} to {dayLabel(p.range.to)} · against the {p.range.days} days before</p>
         </div>
-        <form className="flex flex-wrap items-center gap-2" method="get">
-          <input type="hidden" name="v" value={p.view} />
-          {PRESETS.map((x) => <Link key={x.key} prefetch={false} href={href(q, { r: x.key, from: undefined, to: undefined })} className={`rounded-full px-3 py-1.5 text-small font-semibold ${active === x.key ? "bg-ink text-white" : "border border-line bg-white text-ink-soft"}`}>{x.label}</Link>)}
-          <span className="flex items-center gap-1">
-            <input type="date" name="from" defaultValue={q.from || ""} className="field h-9 w-[9.5rem] px-2 text-small" aria-label="From" />
-            <input type="date" name="to" defaultValue={q.to || ""} className="field h-9 w-[9.5rem] px-2 text-small" aria-label="To" />
-            <button type="submit" className="btn-ghost h-9 min-h-0 px-3 text-small">Go</button>
-          </span>
-        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          {PRESETS.map((x) => <Link key={x.key} prefetch={false} href={href(q, { r: x.key, from: undefined, to: undefined })} aria-current={active === x.key ? "true" : undefined} className={`rounded-full px-3.5 py-1.5 text-small font-semibold ${active === x.key ? "bg-ink text-white" : "border border-line bg-white text-ink-soft"}`}>{x.days} days</Link>)}
+          <details className="relative">
+            <summary className={`cursor-pointer list-none rounded-full px-3.5 py-1.5 text-small font-semibold [&::-webkit-details-marker]:hidden ${active === "custom" ? "bg-ink text-white" : "border border-line bg-white text-ink-soft"}`}>Dates</summary>
+            <form method="get" className="absolute right-0 z-10 mt-2 flex items-center gap-1 rounded-2xl border border-line bg-white p-2 shadow-lift">
+              <input type="hidden" name="v" value={p.view} />
+              <input type="date" name="from" defaultValue={q.from || ""} className="field h-9 w-[9.5rem] px-2 text-small" aria-label="From" />
+              <input type="date" name="to" defaultValue={q.to || ""} className="field h-9 w-[9.5rem] px-2 text-small" aria-label="To" />
+              <button type="submit" className="btn-ink h-9 min-h-0 px-3 text-small">Go</button>
+            </form>
+          </details>
+        </div>
       </div>
-      <nav className="mb-4 flex flex-wrap gap-1 rounded-2xl border border-line bg-white p-1 text-body font-semibold shadow-card sm:inline-flex" aria-label="View">
-        {VIEWS.map((v) => <Link key={v.key} prefetch={false} href={href(q, { v: v.key, state: undefined })} aria-current={p.view === v.key ? "page" : undefined} className={`flex items-center justify-center rounded-xl px-5 py-2.5 ${p.view === v.key ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>{v.label}</Link>)}
-      </nav>
-      {p.cards.length > 0 && <section aria-label="Needs a decision" className="-mx-4 mb-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 lg:grid-cols-3">{p.cards.map((c, i) => <CardView key={i} c={c} />)}</section>}
-      {keys.length > 0 && <section aria-label="The numbers" className={`mb-6 grid grid-cols-2 gap-3 ${keys.length === 5 ? "md:grid-cols-3 lg:grid-cols-5" : "md:grid-cols-4"}`}>{keys.map((k) => <TileCard key={k} t={tile(k)} />)}</section>}
-      {p.view === "office" && p.office && <Office o={p.office} />}
-      {p.view === "trainers" && <TrainerWins from={p.range.from} label={p.range.label} />}
-      {p.view === "auto" && <AiHelp from={p.range.from} label={p.range.label} />}
-      {p.view === "work" && <WorkPanel from={p.range.from} to={p.range.to} label={p.range.label} />}
-      {p.view === "trainers" && (
-        <section>
-          <H>Trainers</H>
-          <p className="mb-3 text-small text-ink-soft">Score = daily updates 40, replies 25, forms 20, chasing 15: the reminders the app had to send, and times the office had to step in (parts with no data drop out; small samples are pulled toward the group). Ranked by score. Kennels used = dog-days ÷ capacity × days. Quiet chats and days before the cutover don&apos;t count against anyone.</p>
-          <Trainers rows={p.trainers} />
-        </section>
-      )}
-      {p.view === "sales" && (p.sales ? <Sales s={p.sales} q={q} /> : <p className="text-body text-ink-soft">Sales couldn&apos;t load from HubSpot this time. Press Refresh to take a new snapshot.</p>)}
+      <nav className="-mx-4 mb-4 overflow-x-auto px-4 md:mx-0 md:px-0" aria-label="View"><div className="inline-flex gap-1 rounded-2xl border border-line bg-white p-1 text-body font-semibold shadow-card">
+        {TABS.map((v) => { const on = v.key === "office" ? more : p.view === v.key; return <Link key={v.key} prefetch={false} href={href(q, { v: v.key, state: undefined, s: undefined, who: undefined })} aria-current={on ? "page" : undefined} className={`whitespace-nowrap rounded-xl px-4 py-2 ${on ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>{v.label}</Link>; })}
+      </div></nav>
+
+      {p.view === "overview" && o && <>
+        <Verdict better={o.better} worse={o.worse} same={o.same} />
+        <h2 className="mb-2 text-lead font-extrabold">Clients <span className="font-semibold text-ink-soft">· are they hearing from us?</span></h2>
+        <div className="mb-6 grid gap-3 md:grid-cols-3">{o.charts.slice(0, 3).map((c) => <ChartCard key={c.key} c={c} href={c.see && href(q, { v: c.see.v, s: c.see.s }) + (c.see.hash ? `#${c.see.hash}` : "")} />)}</div>
+        <h2 className="mb-2 text-lead font-extrabold">Trainers and office <span className="font-semibold text-ink-soft">· are we keeping up?</span></h2>
+        <div className="mb-6 grid gap-3 md:grid-cols-3">{o.charts.slice(3).map((c) => <ChartCard key={c.key} c={c} href={c.see && href(q, { v: c.see.v, s: c.see.s }) + (c.see.hash ? `#${c.see.hash}` : "")} />)}</div>
+        {p.rightNow && <>
+          <h2 className="mb-2 text-lead font-extrabold">Right now</h2>
+          <NowStrip items={[{ n: p.rightNow.silent24, label: "dogs with no word for 24 hours", href: href(q, { v: "office" }) + "#silent" }, { n: p.rightNow.waiting, label: "clients waiting for a reply", href: "/a#todo-now" }, { n: p.rightNow.lateForms, label: "forms late", href: "/a#todo-week" },
+            ...(p.use?.ready ? [{ n: p.use.problemsNow, label: "problems people hit, in this range", href: href(q, { v: "app" }) + "#problems" }] : [])]} />
+        </>}
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div><h2 className="mb-2 text-lead font-extrabold">Could use a hand</h2><TrainerShort rows={sortTrainers(scored, "hand").slice(0, 5)} /></div>
+          <div><h2 className="mb-2 text-lead font-extrabold">Doing great</h2><TrainerShort rows={sortTrainers(scored, "best").slice(0, 5)} /></div>
+        </div>
+        <p className="mt-3"><Link prefetch={false} href={href(q, { v: "trainers" })} className="inline-flex items-center gap-0.5 text-body font-semibold text-lav-deep hover:underline">All {busy.length} trainers<ChevronRight size={16} /></Link></p>
+      </>}
+
+      {p.view === "trainers" && <>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-body text-ink-soft"><b className="text-ink">{busy.length}</b> trainer{busy.length === 1 ? "" : "s"} had dogs · <b className="text-ink">{busy.filter((t) => (t.updateRate ?? 0) >= 80).length}</b> posted on 8 days in 10 or more</p>
+          <div className="flex flex-wrap gap-1.5">{TRAINER_SORTS.map(([k, l]) => <Link key={k} prefetch={false} href={href(q, { s: k === "hand" ? undefined : k })} className={sort === k ? "chip chip-on" : "chip"}>{l}</Link>)}</div>
+        </div>
+        <TrainerTable rows={sortTrainers(busy, sort)} sort={sort} sortHref={(k) => href(q, { s: k === "hand" ? undefined : k })} />
+        {p.trainers.length > busy.length && <p className="mt-3 text-small text-ink-soft">{p.trainers.length - busy.length} trainers had no dogs in this range.</p>}
+        <TrainerWins from={p.range.from} label={p.range.label} />
+      </>}
+
+      {p.view === "app" && (p.use?.ready ? <AppUse u={p.use} who={who} whoHref={(k) => href(q, { who: k === "all" ? undefined : k })} /> : <p className="panel p-5 text-body text-ink-soft">App use switches on once <b className="text-ink">076_chat_opens.sql</b> has been run in Supabase, then press Refresh.</p>)}
+
+      {p.view === "sales" && <>
+        {p.cards.length > 0 && <section aria-label="Needs a decision" className="-mx-4 mb-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 lg:grid-cols-3">{p.cards.map((c, i) => <CardView key={i} c={c} />)}</section>}
+        {p.sales ? <Sales s={p.sales} q={q} /> : <p className="text-body text-ink-soft">Sales couldn&apos;t load from HubSpot this time. Press Refresh to take a new snapshot.</p>}
+      </>}
+
+      {more && <>
+        <div className="mb-4 flex flex-wrap gap-1.5">{MORE.map((m) => <Link key={m.key} prefetch={false} href={href(q, { v: m.key, state: undefined })} className={p.view === m.key ? "chip chip-on" : "chip"}>{m.label}</Link>)}{people && <Link prefetch={false} href="/a/pulse/people" className="chip">How the office works</Link>}</div>
+        {p.view === "office" && <>
+          {p.cards.length > 0 && <section aria-label="Needs a decision" className="-mx-4 mb-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 lg:grid-cols-3">{p.cards.map((c, i) => <CardView key={i} c={c} />)}</section>}
+          {p.office && <Office o={p.office} />}
+        </>}
+        {p.view === "auto" && <AiHelp from={p.range.from} label={p.range.label} />}
+        {p.view === "work" && <WorkPanel from={p.range.from} to={p.range.to} label={p.range.label} />}
+      </>}
+
       {p.notes.length > 0 && <p className="mt-4 text-caption text-ink-faint">{p.notes.join(" ")}</p>}
+      <p className="mt-6 flex flex-wrap items-center gap-2 text-caption text-ink-faint">
+        <span>Numbers taken {new Date(p.stats.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET</span>
+        <PulseRefresh />
+      </p>
     </>
   );
 }

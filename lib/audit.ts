@@ -8,6 +8,8 @@ import { isDemo, serviceClient } from "./supabase";
 export const logOk = (v: { email?: string; pages?: string[] } | null | undefined) => !!v && ((v.pages || []).includes("log") || (!!v.email && LOG_VIEWERS().includes(v.email.toLowerCase())));
 export const LOG_VIEWERS = () => (process.env.LOG_VIEWERS || "alma@dogwiseacademy.com").toLowerCase().split(",").map((s) => s.trim());
 
+/** What the log calls sign-ins, tries and requests (Pulse → App use reads them). */
+export const SIGNIN_ACTIONS = ["Signed in with their password", "Signed in with an email link", "Signed in with an email code", "Tried to sign in: wrong email or password", "Tried a sign-in code: wrong or expired", "Asked for a sign-in link by email", "Asked for a sign-in code by email"];
 const LABEL: Record<string, string> = {
   claudeTool: "Looked up app data through Claude",
   signOut: "Signed out", setPassword: "Changed their password", saveTrainer: "Saved a trainer profile", setTrainerActive: "Changed a trainer's active status",
