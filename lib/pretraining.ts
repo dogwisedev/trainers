@@ -15,7 +15,7 @@ import { dogNameProblem, dogNameRef } from "./dogNames";
 import { DealProps, PropDef, dealContacts, hubspotConfigured, optionValue, propDefs, readContacts, readDeals, updateContact, updateDeal } from "./hubspot";
 import {
   Answers, CLIENT_KEYS, CONTACT_PROPS, DEAL_PROPS, DOG_KEYS, DOG_NAME_PROPS, FOOD_KEY, OLD_FOOD_KEY, QUESTIONS, Ready, VACCINE_FILE_PROP, VACCINES, VaccineFile, VaccineState,
-  balanceOwed, blank, checklist, clearReady, isYes, matchSlots, vaccineStatus, withOldFood } from "./pretrainingFields";
+  balanceOwed, blank, checklist, clearReady, isYes, matchSlots, normName, vaccineStatus, withOldFood } from "./pretrainingFields";
 import type { Item } from "./pretrainingFields";
 
 // Before-training checklist. HubSpot is the source of truth:
@@ -59,6 +59,23 @@ function hubspotFiles(contact: DealProps): VaccineFile[] {
  *  deal is cancelled are they all kept, so a cancelled dog's page still shows its answers. */
 export const dealDogs = <T extends { status: string }>(bks: T[]): T[] => { const live = bks.filter((b) => b.status !== "cancelled"); return live.length ? live : bks; };
 
+type Carried = Pick<DogRow, "answers" | "vaccines" | "changes">;
+/** What a dog booked again takes over from its cancelled bookings on the same deal (`prior`, newest first): every answer it
+ *  doesn't have yet (the newest wins), and the vaccine records with their check when it has none of its own. Its own
+ *  answers always win. null = nothing new to take (no write needed). The cancelled rows are left as they were. */
+export function carryOver(live: Carried | null | undefined, prior: Carried[]): Carried | null {
+  if (!prior.length) return null;
+  const has = (v: unknown) => !blank(Array.isArray(v) ? v.join(";") : v);
+  const answers: Answers = {}, changes: Carried["changes"] = {};
+  for (const p of [...prior].reverse()) { for (const [k, v] of Object.entries(p.answers || {})) if (has(v)) answers[k] = v; Object.assign(changes, p.changes || {}); }
+  for (const [k, v] of Object.entries(live?.answers || {})) if (has(v) || !(k in answers)) answers[k] = v;
+  Object.assign(changes, live?.changes || {});
+  const own = live?.vaccines || {}, hasVax = (v: VaccineState | undefined) => !!(v && (v.files?.length || v.status));
+  const vaccines = hasVax(own) ? own : prior.find((p) => hasVax(p.vaccines))?.vaccines || own;
+  const out = { answers, vaccines, changes };
+  return sameJson(out, { answers: live?.answers || {}, vaccines: own, changes: live?.changes || {} }) ? null : out;
+}
+
 async function bookingsFor(sb: SupabaseClient, dealIds: string[]) {
   if (!dealIds.length) return [] as BookingRow[];
   // A one-off database error used to come back as "no bookings", which showed as "Couldn't load from HubSpot": try once more, then throw
@@ -83,9 +100,13 @@ function buildProfile(dealId: string, row: DealRow | null, dogRows: DogRow[], bo
   const mismatch = howMany && howMany !== bookings.length ? `HubSpot says ${howMany} dog${howMany > 1 ? "s" : ""}, ${bookings.length} booked in the app` : null;
   const dealYes = isYes(deal.vaccines_in_order_);
   const balanceLink = balanceOwed(deal);
+  // Each dog's place on the deal (dog 1 = the contact's answers), worked out the same way the sync saves it, so a dog shows
+  // in its right place at once (after a rebooking it used to show as dog 3, with none of the client's answers, until the next sync)
+  const rowOf = (id: string) => dogRows.find((x) => x.booking_id === id);
+  const placed = matchSlots(bookings.map((b) => ({ ...b, slot: rowOf(b.id)?.slot, slot_set_by: rowOf(b.id)?.slot_set_by })), names);
   const dogs = bookings.map((b): DogView => {
-    const d = dogRows.find((x) => x.booking_id === b.id);
-    const slot = d?.slot || 1;
+    const d = rowOf(b.id);
+    const slot = (d?.slot_set_by ? d.slot : placed.get(b.id)) || d?.slot || 1;
     // Food answered before Dec 2026 sits under Company Name on the same record (see FOOD_KEY): it still counts
     const answers = slot === 1 ? withOldFood(pick(contact, DOG_KEYS), contact) : withOldFood({ ...Object.fromEntries(DOG_KEYS.map((k) => [k, ""])), ...(d?.answers || {}) }, d?.answers);
     const vaccines = d?.vaccines || {};
@@ -213,6 +234,9 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
   // Asked once for every deal, not once per dog (this job runs every 30 minutes over every live deal):
   // what's open on To do that this job may need to close, and which deals have nothing new from HubSpot
   const openNow = await openIncidentRefs(["check_vaccines", "not_ready", "hubspot_problem"], sb);
+  // Cancelled bookings on these deals, so a dog booked again takes over what was saved on them (answers, vaccine records)
+  const { data: gone } = await sb.from("bookings").select("id, hubspot_deal_id, dog_name, created_at").in("hubspot_deal_id", dealIds).eq("status", "cancelled");
+  const goneRows = (gone || []) as { id: string; hubspot_deal_id: string; dog_name: string | null; created_at: string }[];
   const openDogNames = (dealId: string) => (openNow ? [...openNow].filter((k) => k.startsWith(`hubspot_problem|dogname:${dealId}:`)).map((k) => k.slice("hubspot_problem|".length)) : null);
   const unchanged: string[] = [];
 
@@ -252,16 +276,26 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
       let dogsWritten = false;
       for (const b of bks) {
         const d = mine.find((x) => x.booking_id === b.id);
+        // The same dog's cancelled bookings on this deal (postponed, or booked with another trainer), newest first
+        const prior = goneRows.filter((g) => g.hubspot_deal_id === dealId && normName(g.dog_name) === normName(b.dog_name)).sort((x, y) => y.created_at.localeCompare(x.created_at))
+          .map((g) => mine.find((m) => m.booking_id === g.id)).filter((m): m is DogRow => !!m);
         if (!d) {
           dogsWritten = true;
           // A dog 2–4 answered on the client's form before it was booked: its booking starts with those answers
           const slot = slots.get(b.id) || 1;
           const pre = slot > 1 && contactId ? await formAnswersFor(sb, contactId, [b.dog_name, str(deal[DOG_NAME_PROPS[slot - 1]])]).catch(() => null) : null;
           const sent = contactId ? await formVaccinesFor(sb, contactId, [b.dog_name, str(deal[DOG_NAME_PROPS[slot - 1]])]).catch(() => []) : [];
-          await sb.from("pretraining_dogs").insert({ booking_id: b.id, deal_id: dealId, slot, ...(pre ? { answers: pre } : {}),
-            ...(sent.length ? { vaccines: { files: sent.map((f) => ({ ...f, source: "app" })), status: "review" } } : {}) });
+          const fresh: Carried = { answers: pre || {}, vaccines: (sent.length ? { files: sent.map((f) => ({ ...f, source: "app" })), status: "review" } : {}) as VaccineState, changes: {} }; // the files as the form saved them
+          const take = carryOver(fresh, prior) || fresh;
+          await sb.from("pretraining_dogs").insert({ booking_id: b.id, deal_id: dealId, slot, answers: take.answers, vaccines: take.vaccines, changes: take.changes });
         }
-        else if (!d.slot_set_by && d.slot !== slots.get(b.id)) { dogsWritten = true; await sb.from("pretraining_dogs").update({ slot: slots.get(b.id), updated_at: now }).eq("booking_id", b.id); }
+        else {
+          const patch: Record<string, unknown> = {};
+          if (!d.slot_set_by && d.slot !== slots.get(b.id)) patch.slot = slots.get(b.id);
+          const take = carryOver(d, prior);
+          if (take) Object.assign(patch, take);
+          if (Object.keys(patch).length) { dogsWritten = true; await sb.from("pretraining_dogs").update({ ...patch, updated_at: now }).eq("booking_id", b.id); }
+        }
         out.dogs++;
       }
       // 2b. HubSpot is the source of truth for names: each dog's name (by its slot) and the client's name go onto the
