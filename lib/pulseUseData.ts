@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "./supabase";
 import { addDays, todayIso } from "./dates";
 import { dayET } from "./pulseMath";
-import { lockActive } from "./access";
+import { lockActive, staffName, vagueName } from "./access";
 import { SIGNIN_ACTIONS } from "./audit";
 import { packUse, type SUse, type SUseDay, type SUsePacked } from "./pulseUseView";
 
@@ -42,15 +42,21 @@ export async function buildUsePart(sb: SupabaseClient = serviceClient()): Promis
       all<{ at: string; user_id: string | null; who: string | null; role: string | null; action: string; detail: string | null; error: string | null; ok: boolean | null }>((a, b) => sb.from("audit_log").select("at, user_id, who, role, action, detail, error, ok").eq("ok", false).gte("at", fromTs).order("at").range(a, b)).catch(() => []),
       all<{ at: string; user_id: string | null; who: string | null; role: string | null; action: string; detail: string | null; error: string | null; ok: boolean | null }>((a, b) => sb.from("audit_log").select("at, user_id, who, role, action, detail, error, ok").in("action", SIGNIN_ACTIONS).gte("at", fromTs).order("at").range(a, b)).catch(() => [])
     ]);
-    const staffName = new Map(staff.filter((s) => s.user_id).map((s) => [s.user_id!, clean(s.name) || s.email.split("@")[0]]));
+    const staffRow = new Map(staff.filter((s) => s.user_id).map((s) => [s.user_id!, s]));
+    // The same name Control shows: an owner's own, HubSpot's, the login's, then the start of the email. Never "Dogwise Admin".
+    const nameOf = (id: string, login: string | null) => { const s = staffRow.get(id); return s ? staffName(s.email, s.name, login) : vagueName(login) ? "" : clean(login); };
+    // A staff login with no line in Control and no real name: its sign-in email, from the login service (a handful at most)
+    const emailOf = new Map<string, string>();
+    await Promise.all(profiles.filter((p) => (p.role === "admin" || p.role === "sales") && !nameOf(p.id, p.display_name)).slice(0, 40).map(async (p) => { try { const { data } = await sb.auth.admin.getUserById(p.id); const e = data?.user?.email; if (e) emailOf.set(p.id, staffName(e, null, null)); } catch { /* leave it blank */ } }));
     const seen = new Set<string>(), log: SUse["log"] = [];
     for (const l of [...failed, ...signins]) {
       const k = `${l.at}|${l.user_id}|${l.action}`; if (seen.has(k)) continue; seen.add(k);          // a failed sign-in is in both lists
-      log.push({ d: dayET(l.at), u: l.user_id, who: clean(l.who).replace(/\s*\(.*\)$/, "") || "Someone", role: l.role || "", action: l.action, detail: clean(l.detail).slice(0, 200), error: clean(l.error).slice(0, 160), ok: l.ok });
+      const w = clean(l.who), mail = w.match(/\(([^)\s]+@[^)\s]+)\)\s*$/)?.[1] || (/^\S+@\S+$/.test(w) ? w : "");
+      log.push({ d: dayET(l.at), at: l.at, u: l.user_id, who: w.replace(/\s*\(.*\)$/, "") || "Someone", email: mail.toLowerCase(), role: l.role || "", action: l.action, detail: clean(l.detail).slice(0, 300), error: clean(l.error).slice(0, 300), ok: l.ok });
     }
     const use = packUse({
       ready: true, days, last,
-      people: profiles.map((p) => ({ u: p.id, role: p.role, t: p.trainer_id, name: clean(p.display_name) || staffName.get(p.id) || "" })),
+      people: profiles.map((p) => ({ u: p.id, role: p.role, t: p.trainer_id, name: nameOf(p.id, p.display_name) || emailOf.get(p.id) || "" })),
       locked: locks.filter((l) => lockActive(l)).map((l) => l.user_id), push: [...new Set(subs.map((s) => s.user_id))],
       badges: badges.map((b) => ({ t: b.trainer_id, e: dayET(b.earned_at), seen: !!b.seen_at })), log
     }, from);

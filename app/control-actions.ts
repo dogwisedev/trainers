@@ -6,7 +6,7 @@ import { audited } from "@/lib/audit";
 import { getViewer } from "@/lib/data";
 import { isDemo, serviceClient } from "@/lib/supabase";
 import { LockChoice, isOwner, lockUntil } from "@/lib/access";
-import { lockLogin, setPages, syncStaff, unlockLogin } from "@/lib/accessData";
+import { addPerson, lockLogin, removePerson, setPages, syncStaff, unlockLogin } from "@/lib/accessData";
 import { userIdByEmail } from "@/lib/userLookup";
 
 type R = { ok: boolean; message: string };
@@ -55,6 +55,24 @@ export async function unlockLoginAction(userId: string): Promise<R> {
       revalidatePath("/", "layout");
       return { ok: true, message: `Unlocked. They can sign in again (and need to turn notifications back on).${problems.length ? ` ${problems.join(" ")}` : ""}` };
     } catch (e) { return { ok: false, message: (e as Error).message }; }
+  });
+}
+
+/** Add someone who isn't a HubSpot user, with their pages (migration 077). `pages: null` = keep a flagged login as it is. */
+export async function addPersonAction(email: string, name: string, pages: string[] | null): Promise<R> {
+  return audited("addPersonAction", { email, name, pages: pages === null ? "kept as they are" : pages.join(", ") || "none" }, async () => {
+    if (isDemo()) return DEMO;
+    try { const v = await owner(); const message = await addPerson(serviceClient(), email, name, pages, v.name); revalidatePath("/", "layout"); return { ok: true, message }; }
+    catch (e) { return { ok: false, message: (e as Error).message }; }
+  });
+}
+
+/** Take someone off Control: pages gone, staff login deleted. */
+export async function removePersonAction(email: string): Promise<R> {
+  return audited("removePersonAction", { email }, async () => {
+    if (isDemo()) return DEMO;
+    try { const v = await owner(); const message = await removePerson(serviceClient(), email, v.name); revalidatePath("/", "layout"); return { ok: true, message }; }
+    catch (e) { return { ok: false, message: (e as Error).message }; }
   });
 }
 

@@ -9,6 +9,20 @@
 /** The owners' sign-in emails. To change who the owners are, change this list and deploy. */
 export const OWNERS = ["alma@dogwiseacademy.com", "sdevereux@dogwiseacademy.com"];
 export const isOwner = (email: string | null | undefined) => !!email && OWNERS.includes(email.trim().toLowerCase());
+/** The owners by name, and what Control calls each of them. */
+export const OWNER_CARD: Record<string, { name: string; tag: string }> = {
+  "alma@dogwiseacademy.com": { name: "Alma Somerville", tag: "Night's Watch" },
+  "sdevereux@dogwiseacademy.com": { name: "Sean Devereux", tag: "Owner" }
+};
+
+/** A name that says nothing about who it is: the shared "Dogwise Admin" a login is made with, or an email address. */
+export const vagueName = (n: string | null | undefined) => { const s = (n || "").replace(/\s+/g, " ").trim(); return !s || s.includes("@") || /^(the )?(dogwise( academy)?( (admin|team|office|staff|sales))?|admin|office|team|staff|someone|user)$/i.test(s); };
+/** Who this is, most trusted first: an owner's own name, the name HubSpot has (kept on their Control row), the name on
+ *  their app login, and last their email (never a guess). Vague names ("Dogwise Admin") are passed over. */
+export function staffName(email: string, hubspot?: string | null, login?: string | null): string {
+  const e = email.trim().toLowerCase(), clean = (n: string | null | undefined) => (n || "").replace(/\s+/g, " ").trim();
+  return OWNER_CARD[e]?.name || [hubspot, login].map(clean).find((n) => !vagueName(n)) || e;
+}
 
 export type PageKey = "todo" | "dogs" | "chats" | "sales" | "trainers" | "payslips" | "tower" | "pulse" | "settings" | "log" | "my_sales";
 export const PAGES: { key: PageKey; label: string; what: string; home: string }[] = [
@@ -29,20 +43,22 @@ const KEYS = PAGES.map((p) => p.key);
 export const OFFICE_DEFAULT: PageKey[] = ["todo", "dogs", "chats", "sales", "trainers", "payslips", "tower", "settings"];
 export const cleanPages = (list: unknown): PageKey[] => (Array.isArray(list) ? KEYS.filter((k) => list.includes(k)) : []);
 
-export type AccessRow = { email: string; user_id: string | null; name: string | null; pages: string[]; in_hubspot: boolean; seen_in_hubspot: boolean; hubspot_checked_at: string | null; updated_by: string | null; updated_at: string | null };
+export type AccessRow = { email: string; user_id: string | null; name: string | null; pages: string[]; in_hubspot: boolean; seen_in_hubspot: boolean; hubspot_checked_at: string | null; updated_by: string | null; updated_at: string | null;
+  /** Migration 077. added_by: put on (or kept on) the list by hand, by this owner. removed_at: taken off the list. */
+  added_by?: string | null; removed_at?: string | null; removed_by?: string | null };
 export type Lock = { user_id: string; email: string | null; until: string | null; reason: string | null; auto: boolean; locked_by: string | null; locked_at: string };
 
 /** Is this lock in force now? (No end time = until someone unlocks.) */
 export const lockActive = (l: Pick<Lock, "until"> | null | undefined, now = Date.now()) => !!l && (l.until == null || Date.parse(l.until) > now);
-/** Was a HubSpot user, isn't any more: access is off. */
-export const leftHubspot = (r: Pick<AccessRow, "in_hubspot" | "seen_in_hubspot"> | null | undefined) => !!r && r.seen_in_hubspot && !r.in_hubspot;
+/** Was a HubSpot user, isn't any more: access is off (unless an owner has since added them back by hand). */
+export const leftHubspot = (r: Pick<AccessRow, "in_hubspot" | "seen_in_hubspot" | "added_by"> | null | undefined) => !!r && r.seen_in_hubspot && !r.in_hubspot && !r.added_by;
 
 /** The pages someone may open. `row`: their line in Control (null = none). `noTable`: migration 075 isn't run yet. */
 export function pagesFor(o: { email: string | null | undefined; role: string; row: AccessRow | null | undefined; noTable?: boolean }): PageKey[] {
   if (o.role !== "admin" && o.role !== "sales") return [];
   if (isOwner(o.email)) return [...KEYS];
   if (o.noTable || !o.row) return o.role === "admin" ? [...OFFICE_DEFAULT] : ["my_sales"]; // as it was before Control
-  if (leftHubspot(o.row)) return [];
+  if (leftHubspot(o.row) || o.row.removed_at) return [];
   const pages = cleanPages(o.row.pages);
   return o.role === "admin" ? pages.filter((p) => p !== "my_sales") : pages.filter((p) => p === "my_sales");
 }
@@ -92,7 +108,7 @@ export function hubspotDiff(rows: AccessRow[], users: HubUser[]): { add: HubUser
   return { add, here, left, back, gone, tooMany: left.length >= 3 && left.length * 2 >= were };
 }
 
-export type StaffState = "owner" | "locked" | "left" | "flagged" | "no_login" | "off" | "on";
+export type StaffState = "owner" | "locked" | "left" | "flagged" | "no_login" | "off" | "on" | "added";
 /** One word for where a person stands, for the Control list. */
 export function staffState(o: { email: string; row: AccessRow | null; hasLogin: boolean; locked: boolean; pages: string[] }): StaffState {
   if (isOwner(o.email)) return "owner";
@@ -100,5 +116,5 @@ export function staffState(o: { email: string; row: AccessRow | null; hasLogin: 
   if (leftHubspot(o.row)) return "left";
   if (!o.hasLogin) return "no_login";
   if (!o.pages.length) return "off";
-  return o.row?.seen_in_hubspot ? "on" : "flagged"; // has access, but HubSpot has never known this login
+  return o.row?.in_hubspot ? "on" : o.row?.added_by ? "added" : "flagged"; // flagged: has access, HubSpot has never known this login, and no owner has said it's fine
 }

@@ -14,7 +14,6 @@ import { dayET, delta, median, percentile, replyRuns, shrink, wilsonLower } from
 import { overview, type Overview } from "./pulseOverview";
 import { unpackUse, useView, type SUsePacked, type UseView } from "./pulseUseView";
 import { buildUsePart } from "./pulseUseData";
-import { logOk } from "./audit";
 
 // Pulse (the dashboard). One SNAPSHOT is pulled: the last 90 days plus the 90 before them (for comparisons), from the app's
 // tables, HubSpot and Stripe, squeezed into a compact shape and kept for an hour. Every range and view is then worked out
@@ -232,7 +231,7 @@ export async function buildSnapshot(sb: SupabaseClient = serviceClient()): Promi
 const appCached = unstable_cache(async () => buildAppPart(), ["pulse-app-v5"], { revalidate: 3600, tags: ["pulse"] });
 const hsCached = unstable_cache(async () => buildHsPart(), ["pulse-hs-v4"], { revalidate: 3600, tags: ["pulse"] });
 const stripeCached = unstable_cache(async () => buildStripePart(), ["pulse-stripe-v4"], { revalidate: 3600, tags: ["pulse"] });
-const useCached = unstable_cache(async () => buildUsePart(), ["pulse-use-v1"], { revalidate: 3600, tags: ["pulse"] });
+const useCached = unstable_cache(async () => buildUsePart(), ["pulse-use-v2"], { revalidate: 3600, tags: ["pulse"] });
 // The last snapshot that loaded, kept in this server instance: if a rebuild fails (a dropped database connection, HubSpot
 // slow), Pulse shows it with a note instead of "Failed to load", and the next open rebuilds again.
 let lastGood: Snapshot | null = null;
@@ -367,7 +366,7 @@ export async function pulse(q: PulseQuery, s?: Snapshot, who?: PulseWho): Promis
   return pulseFrom(q, snap, who);
 }
 /** Every view, worked out from a snapshot. */
-export async function pulseFrom(q: PulseQuery, snap: Snapshot, who?: PulseWho): Promise<Pulse> {
+export async function pulseFrom(q: PulseQuery, snap: Snapshot, _who?: PulseWho): Promise<Pulse> {
   const t0 = Date.now(), range = pulseRange(q, snap.today), notes = [...snap.notes];
   const view: View = VIEW_KEYS.find((x) => x === q.v) || "office";
   const now = period(snap, range.from, range.to), prev = period(snap, range.prevFrom, range.prevTo), base = period(snap, addDays(snap.today, -(SPAN - 1)), snap.today);
@@ -556,7 +555,7 @@ export async function pulseFrom(q: PulseQuery, snap: Snapshot, who?: PulseWho): 
   // The front page and App use (lib/pulseOverview.ts, lib/pulseUseView.ts)
   const ov = view === "overview" ? overview(snap, range, FORMS_CUTOVER, (f, t) => period(snap, f, t), now, prev) : null;
   const rightNow: NowCounts | null = office ? { silent24: office.silent24.length, waiting: waitingNow, lateForms: office.counts.late } : null;
-  const use = (view === "app" || view === "overview") && snap.use ? useView({ use: unpackUse(snap.use), today: snap.today, range, now, prev, trainers: snap.trainers, chats: snap.chats, canSeeLog: logOk(who) }) : null;
+  const use = (view === "app" || view === "overview") && snap.use ? useView({ use: unpackUse(snap.use), today: snap.today, range, now, prev, trainers: snap.trainers, chats: snap.chats }) : null;
 
   return { range, view, tiles, cards: cards.slice(0, 5), trainers, office, sales, overview: ov, use, rightNow, notes, stats: { points: snap.points, ms: snap.ms + (Date.now() - t0), at: snap.builtAt } };
 }

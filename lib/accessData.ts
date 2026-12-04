@@ -5,7 +5,7 @@ import { hubspotConfigured, listOwners } from "./hubspot";
 import { userIdByEmail } from "./userLookup";
 import { sendSignInLink } from "./authEmail";
 import { auditSystem } from "./audit";
-import { AccessRow, Lock, PageKey, StaffState, banFor, cleanPages, hubspotDiff, isOwner, lockActive, pagesFor, roleFor, staffState } from "./access";
+import { AccessRow, Lock, OWNER_CARD, PageKey, StaffState, banFor, cleanPages, hubspotDiff, isOwner, lockActive, pagesFor, roleFor, staffName, staffState, vagueName } from "./access";
 
 // Control, the part that touches the database, HubSpot and Supabase's login service (migration 075). Rules: lib/access.ts.
 
@@ -51,7 +51,11 @@ export async function syncStaff(opts: { fresh?: boolean; sb?: SupabaseClient } =
   if (d.add.length) { const { error: e } = await sb.from("staff_access").insert(d.add.map((u) => ({ email: u.email, name: u.name, pages: [], in_hubspot: true, seen_in_hubspot: true, hubspot_checked_at: now, updated_by: "HubSpot" }))); if (!e) out.added = d.add.length; }
   if (d.here.length) await sb.from("staff_access").update({ in_hubspot: true, seen_in_hubspot: true, hubspot_checked_at: now }).in("email", d.here);
   if (d.gone.length) await sb.from("staff_access").update({ in_hubspot: false, hubspot_checked_at: now }).in("email", d.gone);
-  for (const u of users) { const r = rows.find((x) => x.email === u.email.trim().toLowerCase()); if (r && !r.name && u.name) await sb.from("staff_access").update({ name: u.name }).eq("email", r.email); }
+  // Migration 077 (quietly skipped before it): a HubSpot user is on the list whatever was done by hand, and leaving HubSpot undoes "added by hand"
+  const backOn = rows.filter((r) => r.removed_at && d.here.includes(r.email)).map((r) => r.email), wasByHand = rows.filter((r) => r.added_by && d.left.includes(r.email)).map((r) => r.email);
+  if (backOn.length) await sb.from("staff_access").update({ removed_at: null, removed_by: null }).in("email", backOn);
+  if (wasByHand.length) await sb.from("staff_access").update({ added_by: null }).in("email", wasByHand);
+  for (const u of users) { const r = rows.find((x) => x.email === u.email.trim().toLowerCase()); if (r && u.name && !vagueName(u.name) && r.name !== u.name) await sb.from("staff_access").update({ name: u.name }).eq("email", r.email); } // HubSpot's name wins: it's the one a person typed for themselves
   // Left HubSpot since the last look: lock the login (this is the removal the team asked for)
   for (const email of d.left) {
     const r = rows.find((x) => x.email === email)!, id = r.user_id || await userIdByEmail(email).catch(() => null);
@@ -74,13 +78,13 @@ export async function syncStaff(opts: { fresh?: boolean; sb?: SupabaseClient } =
   return { ...out, ok: true, note: `${users.length} HubSpot users read.` };
 }
 
-export type StaffEntry = { email: string; name: string; userId: string | null; pages: PageKey[]; saved: PageKey[]; state: StaffState; inHubspot: boolean; role: string | null; lastSignIn: string | null; lock: Lock | null; bannedUntil: string | null };
+export type StaffEntry = { email: string; name: string; tag?: string; userId: string | null; pages: PageKey[]; saved: PageKey[]; state: StaffState; inHubspot: boolean; role: string | null; lastSignIn: string | null; lock: Lock | null; bannedUntil: string | null };
 export type OtherLock = { userId: string; email: string; role: string | null; lock: Lock };
 /** Everyone for the Control page: HubSpot's users, plus any staff login HubSpot doesn't know, with where each stands. */
 export async function staffList(sb: SupabaseClient = serviceClient()): Promise<{ ready: boolean; staff: StaffEntry[]; others: OtherLock[] }> {
   const { data: raw, error } = await sb.from("staff_access").select("*");
   if (error) return { ready: false, staff: [], others: [] };
-  const rows = (raw || []) as AccessRow[];
+  const everyRow = (raw || []) as AccessRow[], removed = new Set(everyRow.filter((r) => r.removed_at).map((r) => r.email)), rows = everyRow.filter((r) => !r.removed_at); // taken off the list: not shown
   const [{ data: profs }, { data: lockRows }] = await Promise.all([sb.from("profiles").select("id, role, display_name").in("role", ["admin", "sales"]), sb.from("login_locks").select("*")]);
   const profiles = (profs || []) as { id: string; role: string; display_name: string | null }[], locks = ((lockRows || []) as Lock[]).filter((l) => lockActive(l));
   // Each login's email, last sign-in and Supabase ban, straight from the login service
@@ -88,15 +92,15 @@ export async function staffList(sb: SupabaseClient = serviceClient()): Promise<{
   const users = new Map<string, { email: string; last: string | null; banned: string | null }>();
   await Promise.all(ids.map(async (id) => { const { data } = await sb.auth.admin.getUserById(id); const u = data?.user as { email?: string; last_sign_in_at?: string | null; banned_until?: string | null } | undefined; if (u?.email) users.set(id, { email: u.email.toLowerCase(), last: u.last_sign_in_at || null, banned: u.banned_until && Date.parse(u.banned_until) > Date.now() ? u.banned_until : null }); }));
   const idOf = new Map([...users.entries()].map(([id, u]) => [u.email, id]));
-  const emails = [...new Set([...rows.map((r) => r.email), ...profiles.map((p) => users.get(p.id)?.email).filter((x): x is string => !!x)])];
+  const emails = [...new Set([...rows.map((r) => r.email), ...profiles.map((p) => users.get(p.id)?.email).filter((x): x is string => !!x && !removed.has(x))])];
   const staff = emails.map((email): StaffEntry => {
     const row = rows.find((r) => r.email === email) || null, userId = row?.user_id || idOf.get(email) || null, prof = profiles.find((p) => p.id === userId) || null, u = userId ? users.get(userId) : undefined;
     const lock = locks.find((l) => l.user_id === userId) || null, role = prof?.role || null;
     const pages = role ? pagesFor({ email, role, row }) : [];
-    return { email, name: row?.name || prof?.display_name || email, userId, saved: row ? cleanPages(row.pages) : pages, pages, inHubspot: !!row?.in_hubspot, role, lastSignIn: u?.last || null, lock, bannedUntil: u?.banned || null,
+    return { email, name: staffName(email, row?.name, prof?.display_name), tag: OWNER_CARD[email]?.tag, userId, saved: row ? cleanPages(row.pages) : pages, pages, inHubspot: !!row?.in_hubspot, role, lastSignIn: u?.last || null, lock, bannedUntil: u?.banned || null,
       state: staffState({ email, row, hasLogin: !!prof, locked: !!lock || !!u?.banned, pages }) };
   });
-  const order: Record<StaffState, number> = { owner: 0, flagged: 1, left: 2, locked: 3, on: 4, off: 5, no_login: 6 };
+  const order: Record<StaffState, number> = { owner: 0, flagged: 1, left: 2, locked: 3, on: 4, added: 4, off: 5, no_login: 6 };
   staff.sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name));
   const staffIds = new Set(staff.map((s) => s.userId));
   const others: OtherLock[] = [];
@@ -143,5 +147,58 @@ export async function setPages(sb: SupabaseClient, emailIn: string, pagesIn: str
   if (e2) throw new Error(e2.message);
   let mailed = "";
   if (made) { try { await sendSignInLink(email); mailed = " Their login was made and a sign-in email is on its way."; } catch (e) { mailed = ` Their login was made, but the sign-in email didn't go (${(e as Error).message}). They can use "Email me a code" on the sign-in page.`; } }
-  return `${r?.name || email}: ${pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"}` : "no pages"}.${mailed}`;
+  return `${staffName(email, r?.name)}: ${pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"}` : "no pages"}.${mailed}`;
+}
+
+// ── Add a person by hand, keep one HubSpot doesn't know, take a person off (migration 077) ──
+const needs077 = (m: string) => (/added_by|removed_at|removed_by|schema cache/i.test(m) ? "Run supabase/migrations/077_control_add_remove.sql in Supabase first." : m);
+
+/** Puts someone on the list who isn't a HubSpot user (or keeps one who's flagged), with these pages. `pages: null` leaves
+ *  their pages as they are. A first page makes their login and emails them a sign-in code, as it does for anyone. */
+export async function addPerson(sb: SupabaseClient, emailIn: string, nameIn: string, pages: string[] | null, by: string): Promise<string> {
+  const email = emailIn.trim().toLowerCase(), name = nameIn.replace(/\s+/g, " ").trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error("Type their email address.");
+  if (isOwner(email)) throw new Error("That's an owner: they already have everything.");
+  const { data: got } = await sb.from("staff_access").select("*").eq("email", email).maybeSingle();
+  const row = got as AccessRow | null, now = new Date().toISOString();
+  if (row) {
+    const { error } = await sb.from("staff_access").update({ added_by: by, removed_at: null, removed_by: null, name: name && !vagueName(name) ? name : row.name, updated_by: by, updated_at: now }).eq("email", email);
+    if (error) throw new Error(needs077(error.message));
+    // Locked by the app for leaving HubSpot: adding them back by hand opens it again
+    if (row.user_id) { const { data: l } = await sb.from("login_locks").select("*").eq("user_id", row.user_id).maybeSingle(); if (l && (l as Lock).auto) await unlockLogin(sb, row.user_id).catch(() => []); }
+  } else {
+    const { error } = await sb.from("staff_access").insert({ email, name: name && !vagueName(name) ? name : null, pages: [], in_hubspot: false, seen_in_hubspot: false, added_by: by, updated_by: by, updated_at: now });
+    if (error) throw new Error(needs077(error.message));
+  }
+  const who = staffName(email, name || row?.name);
+  if (pages === null) return `${who} stays on the list, added by hand.`;
+  if (!cleanPages(pages).length) return `${who} is on the list with no pages yet. Tick their pages and save to make their login.`;
+  return `${who} is on the list. ${await setPages(sb, email, pages, by)}`;
+}
+
+/** Takes someone off: their pages go and their staff login is deleted (a trainer's or client's login is never touched).
+ *  A HubSpot user stays on the list with no login, because the list is HubSpot's users. What they did stays in the log. */
+export async function removePerson(sb: SupabaseClient, emailIn: string, by: string): Promise<string> {
+  const email = emailIn.trim().toLowerCase();
+  if (isOwner(email)) throw new Error("Owners can't be removed from the app.");
+  const { data: got } = await sb.from("staff_access").select("*").eq("email", email).maybeSingle();
+  const row = got as AccessRow | null, who = staffName(email, row?.name), now = new Date().toISOString();
+  const probe = await sb.from("staff_access").select("removed_at").limit(1);                 // before anything is deleted: is migration 077 in?
+  if (probe.error) throw new Error(needs077(probe.error.message));
+  const id = row?.user_id || await userIdByEmail(email).catch(() => null);
+  let login = "They had no login.";
+  if (id) {
+    const { data: p } = await sb.from("profiles").select("role").eq("id", id).maybeSingle(), role = (p as { role: string } | null)?.role || null;
+    if (role && role !== "admin" && role !== "sales") login = `Their login is a ${role}'s, so it was left alone.`;
+    else {
+      const del = await sb.auth.admin.deleteUser(id);
+      if (!del.error) { await sb.from("login_locks").delete().eq("user_id", id).then(() => null, () => null); login = "Their login is deleted."; }
+      else { await lockLogin(sb, { userId: id, email, until: null, reason: "Removed in Control", by }); login = `Their login couldn't be deleted (${del.error.message}), so it's locked for good instead.`; }
+    }
+  }
+  const stays = !!row?.in_hubspot;
+  const change = stays ? { pages: [], user_id: null, added_by: null, updated_by: by, updated_at: now } : { pages: [], user_id: null, added_by: null, removed_at: now, removed_by: by, updated_by: by, updated_at: now };
+  const { error } = row ? await sb.from("staff_access").update(change).eq("email", email) : await sb.from("staff_access").insert({ email, name: null, in_hubspot: false, seen_in_hubspot: false, ...change });
+  if (error) throw new Error(`${login} But the list couldn't be changed: ${needs077(error.message)}`);
+  return `${who} is removed. ${login}${stays ? " They're still a HubSpot user, so they stay on the list with no pages: take them out of HubSpot to drop them from here." : ""}`;
 }

@@ -191,14 +191,38 @@ function PeopleTable({ rows, empty, first }: { rows: UsePerson[]; empty: string;
   );
 }
 
+/** Each kind of problem once. Tap it: what the app said (counted), then every time it happened, with who and when. */
 function Problems({ rows }: { rows: UseProblem[] }) {
   if (!rows.length) return <p className="panel p-4 text-small text-ink-soft">Nobody hit a problem in this range.</p>;
+  const names = (p: string[]) => (p.length <= 3 ? p.join(", ") : `${p.slice(0, 3).join(", ")} and ${p.length - 3} more`);
   return (
     <ul className="panel divide-y divide-line">
-      {rows.map((r) => {
-        const inner = <><span className="w-10 shrink-0 text-lead font-extrabold tabular-nums">{r.n}×</span><span className="min-w-0 flex-1"><b className="block truncate">{r.what}</b><span className="block truncate text-small text-ink-soft">{r.where} · {r.people} {r.people === 1 ? "person" : "people"} · last {r.last}</span></span>{r.href && <ChevronRight size={16} className="shrink-0 text-ink-faint" />}</>;
-        return <li key={r.what + r.where}>{r.href ? <Link prefetch={false} href={r.href} className="flex items-center gap-3 px-4 py-3 hover:bg-paper/50">{inner}</Link> : <div className="flex items-center gap-3 px-4 py-3">{inner}</div>}</li>;
-      })}
+      {rows.map((r) => (
+        <li key={r.what}>
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-paper/50 [&::-webkit-details-marker]:hidden">
+              <span className="w-10 shrink-0 text-lead font-extrabold tabular-nums">{r.n}×</span>
+              <span className="min-w-0 flex-1"><b className="block">{r.what}{r.machine && <span className="ml-2 rounded-full bg-paper px-2 py-0.5 align-middle text-caption font-semibold text-ink-soft">Claude connector, not a person</span>}</b><span className="block text-small text-ink-soft">{r.machine ? "" : `${names(r.people)} · `}last {r.last}</span></span>
+              <ChevronRight size={18} className="shrink-0 text-ink-faint transition-transform group-open:rotate-90" />
+            </summary>
+            <div className="border-t border-line bg-canvas px-4 py-3">
+              <p className="text-caption font-bold uppercase tracking-wide text-ink-faint">{r.whyLabel}</p>
+              <ul className="mt-1 space-y-1">{r.why.map((w) => <li key={w.text} className="flex gap-2 text-body"><span className="w-9 shrink-0 font-bold tabular-nums">{w.n}×</span><span className="min-w-0 break-words">{w.text}</span></li>)}</ul>
+              <p className="mt-3 text-caption font-bold uppercase tracking-wide text-ink-faint">Each time</p>
+              <ul className="mt-1 divide-y divide-line rounded-xl border border-line bg-white">
+                {r.items.map((x, i) => (
+                  <li key={i} className="px-3 py-2">
+                    <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-body"><span><b>{x.who}</b>{x.role && <span className="text-small text-ink-soft"> · {x.role}</span>}</span><span className="whitespace-nowrap text-small tabular-nums text-ink-soft">{x.when} ET</span></p>
+                    {x.said && <p className="break-words text-small text-bad">{x.said}</p>}
+                    {x.about && <p className="break-words text-small text-ink-soft">{x.about}</p>}
+                  </li>
+                ))}
+              </ul>
+              {r.more > 0 && <p className="mt-2 text-small text-ink-soft">And {r.more} more before these.</p>}
+            </div>
+          </details>
+        </li>
+      ))}
     </ul>
   );
 }

@@ -2,6 +2,8 @@ import type { Period, Range } from "./pulse";
 import { addDays, daysBetween } from "./dates";
 import { dayET } from "./pulseMath";
 import { dayLabel } from "./pulseOverview";
+import { vagueName } from "./access";
+import { LATE_LABELS } from "./auditWords";
 
 // Pulse → App use: who opens their chats, when, what brought them in, and the problems people hit. Pure, so it can be tested.
 // A person "opened a chat" on a day if they opened a chat screen, their read mark moved, or they posted in one that day.
@@ -16,12 +18,16 @@ export type SUse = {
   people: { u: string; role: string; t: string | null; name: string }[];      // every login
   locked: string[]; push: string[];                                           // logins locked out; logins with notifications on
   badges: { t: string; e: string; seen: boolean }[];                          // a badge level earned (day), and whether its trainer has seen it
-  log: { d: string; u: string | null; who: string; role: string; action: string; detail: string; error: string; ok: boolean | null }[]; // sign-ins, and everything that failed
+  /** Sign-ins, and everything that failed. at = the moment; who = the name the log kept; email = theirs, when the log kept it. */
+  log: { d: string; at?: string; u: string | null; who: string; email?: string; role: string; action: string; detail: string; error: string; ok: boolean | null }[];
 };
 
 export type UseGroup = { key: "trainers" | "clients" | "office"; label: string; did: string; active: number; total: number; was: number | null; days: { d: string; n: number; on: boolean }[] };
 export type UsePerson = { key: string; group: UseGroup["key"]; name: string; sub: string; href: string | null; days: boolean[]; last: string; lastDays: number | null; installed: boolean | null; push: boolean; quiet: boolean };
-export type UseProblem = { what: string; where: string; n: number; people: number; last: string; href: string | null };
+/** One time it happened: when (Eastern), who (a name), what they were (Trainer, Office…), on what, and what the app said. */
+export type UseProblemItem = { when: string; who: string; role: string; about: string; said: string };
+/** One kind of problem, every time it happened in the range. why: what the app said (or which screen), counted. machine: not a person (the Claude connector). */
+export type UseProblem = { what: string; n: number; people: string[]; last: string; machine: boolean; whyLabel: string; why: { text: string; n: number }[]; items: UseProblemItem[]; more: number };
 export type UseView = {
   ready: boolean; groups: UseGroup[]; via: { push: number; self: number } | null; hours: number[];
   badges: { earned: number; seen: number; unseen: { name: string; n: number; href: string }[] };
@@ -43,7 +49,7 @@ export function screenName(path: string): string {
 
 export function useView(o: {
   use: SUse; today: string; range: Range; now: Period; prev: Period;
-  trainers: { id: string; name: string }[]; chats: { id: string; cu?: string | null; quiet: boolean; client: string; title: string }[]; canSeeLog?: boolean;
+  trainers: { id: string; name: string }[]; chats: { id: string; cu?: string | null; quiet: boolean; client: string; title: string }[];
 }): UseView {
   const { use, today, range, now, prev } = o;
   const byUser = new Map<string, SUseDay[]>();
@@ -108,22 +114,38 @@ export function useView(o: {
   const earned = use.badges.filter((b) => inR(b.e)), unseen = new Map<string, number>();
   for (const b of use.badges) if (!b.seen) unseen.set(b.t, (unseen.get(b.t) || 0) + 1);
 
+  // Who did it, by name: the trainer, the client, the office person; then the name the log kept; then their email
+  const person2 = new Map(use.people.map((p) => [p.u, p])), clientOf = new Map(o.chats.filter((c) => c.cu).map((c) => [c.cu!, c.client]));
+  const whoOf = (l: SUse["log"][number]): string => {
+    const p = l.u ? person2.get(l.u) : null;
+    const known = p ? (p.role === "trainer" ? tName.get(p.t || "") : p.role === "client" ? clientOf.get(p.u) : p.name) : (l.u && clientOf.get(l.u)) || "";
+    return known || (!vagueName(l.who) && !/^someone/i.test(l.who) ? l.who : "") || l.email || (l.role === "sign-in" ? "Not signed in" : "Not known");
+  };
+  const whenOf = (l: SUse["log"][number]) => (l.at ? new Date(l.at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : dayLabel(l.d));
+  /** An action the log kept under its code name ("scheduleMessageAction") reads as words. */
+  const words = (a: string) => LATE_LABELS[a] || (/^[a-z]+(?:[A-Z][a-z0-9]+)+$/.test(a) ? a.replace(/Action$/, "").replace(/([A-Z])/g, " $1").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : a);
+  const CONNECTOR = /through Claude$/i;
+
   const signIn = use.log.filter((l) => inR(l.d) && /^Signed in/i.test(l.action));
   const fails = use.log.filter((l) => l.ok === false && !/^Tried (to sign in|a sign-in code)/i.test(l.action));
-  const groupsP = new Map<string, { what: string; where: string; n: number; who: Set<string>; last: string }>();
-  for (const l of fails.filter((l) => inR(l.d))) {
-    const screen = /^Saw an error screen/i.test(l.action), page = screen ? (l.detail.match(/page: (\S+)/)?.[1] || "") : "";
-    const what = screen ? "A screen didn't load" : l.action, where = [ROLE[l.role] || "Someone", screen ? screenName(page) : (l.error || "").replace(/\s+/g, " ").slice(0, 70)].filter(Boolean).join(" · ");
-    const k = `${what}|${where}`, g = groupsP.get(k) || groupsP.set(k, { what, where, n: 0, who: new Set(), last: "" }).get(k)!;
-    g.n++; g.who.add(l.u || l.who); if (l.d > g.last) g.last = l.d;
-  }
-  const problems = [...groupsP.values()].sort((a, b) => b.n - a.n || b.last.localeCompare(a.last)).map((g) => ({ what: g.what, where: g.where, n: g.n, people: g.who.size, last: dayLabel(g.last), href: o.canSeeLog ? `/a/log?d=${g.last}&type=problem` : null }));
+  const people1 = fails.filter((l) => !CONNECTOR.test(l.action));                       // what people hit; the connector's own slips are listed, not counted
+  const kinds = new Map<string, SUse["log"]>();
+  for (const l of fails.filter((l) => inR(l.d))) { const what = /^Saw an error screen/i.test(l.action) ? "A screen didn't load" : words(l.action); (kinds.get(what) || kinds.set(what, []).get(what)!).push(l); }
+  const problems: UseProblem[] = [...kinds.entries()].map(([what, list]) => {
+    const screen = what === "A screen didn't load", rows = [...list].sort((a, b) => (b.at || b.d).localeCompare(a.at || a.d));
+    const pageOf = (l: SUse["log"][number]) => screenName(l.detail.match(/page: (\S+)/)?.[1] || ""), device = (l: SUse["log"][number]) => l.detail.match(/device: ([^·]+)/)?.[1]?.trim() || "";
+    const why = new Map<string, number>();
+    for (const l of rows) { const k = screen ? pageOf(l).replace(/^./, (c) => c.toUpperCase()) : l.error || "No reason kept"; why.set(k, (why.get(k) || 0) + 1); }
+    const names = [...new Set(rows.map(whoOf))];
+    return { what, n: rows.length, people: names, last: dayLabel(rows[0].d), machine: CONNECTOR.test(what), whyLabel: screen ? "Where" : "What the app said", why: [...why.entries()].map(([text, n]) => ({ text, n })).sort((a, b) => b.n - a.n),
+      items: rows.slice(0, 25).map((l) => ({ when: whenOf(l), who: whoOf(l), role: ROLE[l.role] || "", about: screen ? [pageOf(l), device(l)].filter(Boolean).join(" · ") : l.detail, said: screen ? l.error : l.error || "" })), more: Math.max(0, rows.length - 25) };
+  }).sort((a, b) => Number(a.machine) - Number(b.machine) || b.n - a.n || a.what.localeCompare(b.what));
 
   return {
     ready: use.ready, groups, via: pushN + selfN > 0 ? { push: pushN, self: selfN } : null, hours,
     badges: { earned: earned.length, seen: earned.filter((b) => b.seen).length, unseen: [...unseen.entries()].map(([t, n]) => ({ name: tName.get(t) || "Trainer", n, href: `/a/trainers/${t}` })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)) },
     signins: { n: signIn.length, people: new Set(signIn.map((l) => l.u || l.who)).size, failed: use.log.filter((l) => inR(l.d) && /^Tried (to sign in|a sign-in code)/i.test(l.action)).length, asked: use.log.filter((l) => inR(l.d) && /^Asked for a sign-in/i.test(l.action)).length },
-    quiet, people, problems, problemsNow: fails.filter((l) => inR(l.d)).length, problemsWas: fails.filter((l) => inP(l.d)).length
+    quiet, people, problems, problemsNow: people1.filter((l) => inR(l.d)).length, problemsWas: people1.filter((l) => inP(l.d)).length
   };
 }
 

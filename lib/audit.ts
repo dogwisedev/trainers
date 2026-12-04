@@ -1,3 +1,4 @@
+import { LATE_LABELS } from "./auditWords";
 import "server-only";
 import { getViewer } from "./data";
 import { isDemo, serviceClient } from "./supabase";
@@ -11,6 +12,7 @@ export const LOG_VIEWERS = () => (process.env.LOG_VIEWERS || "alma@dogwiseacadem
 /** What the log calls sign-ins, tries and requests (Pulse → App use reads them). */
 export const SIGNIN_ACTIONS = ["Signed in with their password", "Signed in with an email link", "Signed in with an email code", "Tried to sign in: wrong email or password", "Tried a sign-in code: wrong or expired", "Asked for a sign-in link by email", "Asked for a sign-in code by email"];
 const LABEL: Record<string, string> = {
+  ...LATE_LABELS,
   claudeTool: "Looked up app data through Claude",
   signOut: "Signed out", setPassword: "Changed their password", saveTrainer: "Saved a trainer profile", setTrainerActive: "Changed a trainer's active status",
   clearFlag: "Cleared a trainer profile flag", inviteTrainer: "Sent a trainer their login", addTimeOff: "Added time off", deleteTimeOff: "Removed time off",
@@ -26,7 +28,7 @@ const LABEL: Record<string, string> = {
   sendSummaryAgainAction: "Re-sent a chat summary", setClientEmailsAction: "Changed client chat emails", savePayslipAction: "Edited a payslip",
   approveAndSendAction: "Approved and sent a payslip", approveAction: "Approved a payslip", approveManyAction: "Approved several payslips",
   correctAndResendAction: "Corrected and re-sent a payslip", resendAction: "Re-sent a payslip", reopenAction: "Reopened a payslip", saveRatesAction: "Saved pay rates",
-  submitReportAction: "Submitted a form", approveReportAction: "Approved a form", setStartedOnAction: "Set when a trainer started with Dogwise", savePagesAction: "Control: changed someone's pages", lockLoginAction: "Control: locked a login", unlockLoginAction: "Control: unlocked a login", settleExtensionAction: "Set an extension's price and payment", markExtensionPaidAction: "Marked an extension paid", sendExtensionLinkAction: "Sent an extension's payment link", sendFormMediaAction: "Sent a health check's photos and videos to the chat", sendBackAction: "Sent a form back", resendReportAction: "Re-sent a form to the client",
+  submitReportAction: "Submitted a form", approveReportAction: "Approved a form", setStartedOnAction: "Set when a trainer started with Dogwise", savePagesAction: "Control: changed someone's pages", lockLoginAction: "Control: locked a login", unlockLoginAction: "Control: unlocked a login", addPersonAction: "Control: added a person", removePersonAction: "Control: removed a person", settleExtensionAction: "Set an extension's price and payment", markExtensionPaidAction: "Marked an extension paid", sendExtensionLinkAction: "Sent an extension's payment link", sendFormMediaAction: "Sent a health check's photos and videos to the chat", sendBackAction: "Sent a form back", resendReportAction: "Re-sent a form to the client",
   setReportsEnabledAction: "Turned forms on/off for a dog", waiveReportAction: "Marked a form not needed", unwaiveReportAction: "Brought back a form",
   saveProfileAction: "Edited before-training answers", reviewVaccinesAction: "Checked vaccines", setClearedAction: "Changed 'OK to start'", setSlotAction: "Changed which dog is which on a deal",
   signInPassword: "Signed in with their password", signInFailed: "Tried to sign in: wrong email or password", signInLinkSent: "Asked for a sign-in link by email",
