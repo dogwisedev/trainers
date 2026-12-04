@@ -10,7 +10,7 @@ import { Pill } from "@/components/ui";
 import { addVaccineFileAction, reviewVaccinesAction, saveProfileAction, setClearedAction, setSlotAction } from "@/app/pretraining-actions";
 import { uploadToDrive } from "@/lib/driveUpload";
 import { driveView } from "@/lib/chatTypes";
-import { Answers, INTAKE_QS, MANAGER_QS, Q, SECTIONS, Section, VACCINES, asked, blank, isMust, mustMissingIn, optionalMissingIn } from "@/lib/pretrainingFields";
+import { Answers, FOOD_KEY, INTAKE_QS, MANAGER_QS, Q, SECTIONS, Section, VACCINES, asked, blank, isMust, mustMissingIn, optionalMissingIn } from "@/lib/pretrainingFields";
 import type { Profile } from "@/lib/pretraining";
 
 type Role = "admin" | "trainer" | "client";
@@ -36,7 +36,7 @@ function shown(q: Q, d: Def, v: string) {
 }
 // What a trainer checks at pickup, at the top of the Dog profile (the full answers fold away below).
 const KEY_FACTS: { label: string; keys: string[]; flag?: (v: string) => boolean }[] = [
-  { label: "Food", keys: ["company"] },
+  { label: "Food", keys: [FOOD_KEY] },
   { label: "Medication", keys: ["is_your_dog_on_any_medication__", "if_so__please_list_the_medication_"] },
   { label: "Medical, allergies, surgery", keys: ["does_your_dog_have_any_allergies_or_medical_conditions_"], flag: (v) => !/^(no|none|n\/a|false)\b/i.test(v) },
   { label: "Ill in the last 7 days", keys: ["has_your_dog_displayed_any_medical_illness_within_the_last_7_days__i_e__coughing__nasal_discharge__"], flag: (v) => !/^(no|none|false)\b/i.test(v) },

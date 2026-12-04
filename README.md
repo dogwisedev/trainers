@@ -417,6 +417,9 @@ Pulse opens on **Overview**: six questions, each one number for the range agains
 - **More** holds the Office lists, Where the work goes, and AI and automation, unchanged. Sales is unchanged. The Claude connector's Pulse is unchanged.
 - Until `076_chat_opens.sql` is run, App use says so and everything else works.
 
+## Food is its own HubSpot property (Dec 4)
+"What food does your dog eat?" used to be saved into the HubSpot contact's **Company Name** (`company`): the old HubSpot intake form was built on that box with its label changed, and the app followed it. It's now saved into **"What is your dog's current food and feeding schedule?"** (`what_is_your_dog_s_current_food_and_feeding_schedule_`), set in one place: `FOOD_KEY` in `lib/pretrainingFields.ts`. The app no longer writes Company Name. Food answered before the change still shows and still counts as answered (`withOldFood` reads Company Name when the food property is empty), so nobody is chased again; once the old values have been copied across in HubSpot and Company Name cleared, that fallback simply stops being used. The deal's Food box is filled as before.
+
 ## Fewer database requests (Dec 4)
 Supabase counted 3.3 million requests in six weeks, and about a third were jobs asking once per dog for things they could ask once, or writing when nothing had changed. Fixed:
 - **The 30-minute HubSpot reads** (`lib/pretraining.ts`, `lib/hubspotSync.ts`): what's open on To do is read once (`openIncidentRefs` in `lib/incidents.ts`), so a dog with nothing to close costs no write (it was two or three per dog, every run); a deal whose HubSpot answers haven't changed isn't written again (one write stamps all of them "read just now"); the deal's dogs and chats come from the lists already read instead of one read each.

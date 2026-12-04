@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "./supabase";
 import { contactDeals, contactsMissing, hubspotConfigured, propDefs, readContacts, readDeals, updateContact, updateContacts } from "./hubspot";
-import { Answers, CLIENT_KEYS, CONTACT_PROPS, DOG_KEYS, DOG_NAME_PROPS, VACCINE_FILE_PROP, checklist } from "./pretrainingFields";
+import { Answers, CLIENT_KEYS, CONTACT_PROPS, DOG_KEYS, DOG_NAME_PROPS, OLD_FOOD_KEY, VACCINE_FILE_PROP, checklist, withOldFood } from "./pretrainingFields";
 import { addVaccineFile, fieldDefs, saveAnswers, writeDealChecklist } from "./pretraining";
 import type { Profile } from "./pretraining";
 
@@ -69,14 +69,16 @@ export async function loadForm(contactId: string, sb: SupabaseClient = serviceCl
   const booked = myBookings.length > 0;
   // Before booking: if dog 1 changed since the client last answered, its answers follow the dog (see alignDogOne)
   if (!booked && names[0]) await alignDogOne(sb, contactId, names[0], contact, (fc?.dog1_key as string | null) ?? null, saved);
-  const fresh = !booked && names[0] ? (await readContacts([contactId], DOG_KEYS)).get(contactId) || contact : contact;
+  const fresh = !booked && names[0] ? (await readContacts([contactId], [...DOG_KEYS, OLD_FOOD_KEY])).get(contactId) || contact : contact;
   const pd = (pdogs || []) as { booking_id: string; slot: number; answers: Answers | null; vaccines: { files?: SentFile[] } | null }[];
   const dogs: FormDog[] = names.map((name, i) => {
     const k = nameKey(name);
     const b = myBookings.find((x) => nameKey(x.dog_name) === k) || null;
     const slot = b ? pd.find((x) => x.booking_id === b.id)?.slot || null : null;
     const one = booked ? slot === 1 : i === 0;
-    const answers = one ? pick(fresh, DOG_KEYS) : b && slot ? { ...pick({}, DOG_KEYS), ...(pd.find((x) => x.booking_id === b.id)?.answers || {}) } : { ...pick({}, DOG_KEYS), ...(saved.get(k) || {}) };
+    // Each dog's food is found where it was kept: the food property, or Company Name for answers from before the change (FOOD_KEY)
+    const kept = one ? fresh : b && slot ? pd.find((x) => x.booking_id === b.id)?.answers || {} : saved.get(k) || {};
+    const answers = withOldFood(one ? pick(fresh, DOG_KEYS) : { ...pick({}, DOG_KEYS), ...(kept as Answers) }, kept);
     const vaccines = b && slot ? ((pd.find((x) => x.booking_id === b.id)?.vaccines?.files || []) as SentFile[]) : sentOf.get(k) || [];
     return { key: k, name, answers, bookingId: b?.id || null, dogOne: one, vaccines, sentBefore: one && !!String(contact[VACCINE_FILE_PROP] || "").trim() };
   });
@@ -92,14 +94,16 @@ async function alignDogOne(sb: SupabaseClient, contactId: string, dog1: string, 
   const now = nameKey(dog1);
   if (was === now) return;
   if (was) {
-    const onContact = pick(contact, DOG_KEYS);
+    const onContact = withOldFood(pick(contact, DOG_KEYS), contact);
     if (Object.values(onContact).some(Boolean)) {
       await sb.from("form_dogs").upsert({ contact_id: contactId, name_key: was, name: was, answers: { ...(saved.get(was) || {}), ...onContact }, updated_at: new Date().toISOString() });
       saved.set(was, { ...(saved.get(was) || {}), ...onContact });
     }
     const next = saved.get(now) || {};
     // Clear the old dog's answers off the contact and put the new dog 1's there (blank if it has none yet)
-    await updateContact(contactId, Object.fromEntries(DOG_KEYS.map((k) => [k, String(next[k] ?? "")])));
+    // (Company Name is cleared too: it held the old dog 1's food, which has just been kept under that dog's name)
+    const moved = withOldFood(Object.fromEntries(DOG_KEYS.map((k) => [k, String(next[k] ?? "")])), next);
+    await updateContact(contactId, { ...moved, ...(String(contact[OLD_FOOD_KEY] ?? "").trim() ? { [OLD_FOOD_KEY]: "" } : {}) });
   }
   await sb.from("form_contacts").upsert({ contact_id: contactId, dog1_key: now, updated_at: new Date().toISOString() });
 }

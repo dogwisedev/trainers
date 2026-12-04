@@ -18,6 +18,18 @@ const FREQ = ["Always", "Often", "Sometimes", "Rarely", "Never"];
 const MOTIV = ["Very", "Neutral", "Not at all"];
 const HANDLE = ["Yes", "No", "Sometimes", "Yes, but only by the owner"];
 
+/** Where the food answer lives on the HubSpot contact: "What is your dog's current food and feeding schedule?".
+ *  Until Dec 2026 it was saved into the contact's Company Name (`company`): the old HubSpot intake form was built on that
+ *  box with its label changed, and the app followed it. To use a different HubSpot property, change FOOD_KEY (one line). */
+export const FOOD_KEY = "what_is_your_dog_s_current_food_and_feeding_schedule_";
+export const OLD_FOOD_KEY = "company";
+/** A dog's answers with its food found wherever it was kept: the food property, or (answers from before the change) Company
+ *  Name on the same record. `from` = the record the answers were read from (the HubSpot contact, or the dog's saved answers). */
+export function withOldFood<T extends Record<string, string>>(answers: T, from: Record<string, unknown> | null | undefined): T {
+  const old = String(from?.[OLD_FOOD_KEY] ?? "").trim();
+  return !String(answers[FOOD_KEY] ?? "").trim() && old ? { ...answers, [FOOD_KEY]: old } : answers;
+}
+
 export const SECTIONS: Section[] = [
   { id: "home", title: "You and your home", scope: "client", questions: [
     { key: "phone", label: "Phone number", scope: "client", input: "text", required: true },
@@ -55,7 +67,7 @@ export const SECTIONS: Section[] = [
     { key: "has_your_dog_displayed_any_medical_illness_within_the_last_7_days__i_e__coughing__nasal_discharge__", label: "Any illness in the last 7 days (coughing, nasal or eye discharge, loose stool)?", scope: "dog", input: "textarea", required: true }
   ] },
   { id: "food", title: "Food and medication", scope: "dog", questions: [
-    { key: "company", label: "What food does your dog eat? (brand)", scope: "dog", input: "text", required: true },
+    { key: FOOD_KEY, label: "What food does your dog eat? (brand)", scope: "dog", input: "text", required: true },
     { key: "is_your_dog_on_any_medication__", label: "Is your dog on any medication?", scope: "dog", input: "yesno", required: true },
     { key: "if_so__please_list_the_medication_", label: "Which medication, how much and when?", scope: "dog", input: "textarea", required: true, showIf: { key: "is_your_dog_on_any_medication__", is: "yes" } }
   ] },
@@ -113,7 +125,7 @@ export const MUST_KEYS = new Set([
   "in_the_event_of_a_life_threatening_situation__would_you_give_consent_for_our_trainer_to_perform_cpr", "signature",
   // The dog: health, food, medication
   "does_your_dog_have_any_allergies_or_medical_conditions_", "has_your_dog_displayed_any_medical_illness_within_the_last_7_days__i_e__coughing__nasal_discharge__",
-  "company", "is_your_dog_on_any_medication__", "if_so__please_list_the_medication_",
+  FOOD_KEY, "is_your_dog_on_any_medication__", "if_so__please_list_the_medication_",
   // What the client wants us to work on, bites, and aggression towards other dogs (the trainer boards other dogs)
   "what_are_the_most_important_things_you_would_like_to_change_about_your_dog_s_behaviours_",
   "has_your_dog_ever_bitten_another_dog___if_so__please_describe_", "has_your_dog_ever_bitten_a_person___if_so__please_describe_",
@@ -140,7 +152,7 @@ export const CLIENT_KEYS = QUESTIONS.filter((q) => q.scope === "client").map((q)
 export const DOG_KEYS = QUESTIONS.filter((q) => q.scope === "dog").map((q) => q.key);
 /** Contact properties the app reads from HubSpot (the questions, plus the vaccine file from the HubSpot form). */
 export const VACCINE_FILE_PROP = "please_upload_a_copy_of_your_dog_s_vaccination_records__if_you_are_not_able_to_do_so__please_email_";
-export const CONTACT_PROPS = [...QUESTIONS.map((q) => q.key), VACCINE_FILE_PROP, "firstname", "lastname", "email", "dogwise_forms_link"];
+export const CONTACT_PROPS = [...QUESTIONS.map((q) => q.key), OLD_FOOD_KEY, VACCINE_FILE_PROP, "firstname", "lastname", "email", "dogwise_forms_link"]; // OLD_FOOD_KEY: read only, for food answered before the change
 /** Deal properties the app reads. */
 export const DOG_NAME_PROPS = ["k9___dog_name", "dog_2_name", "dog_3_name", "dog_4_name"];
 export const DEAL_PROPS = [...DOG_NAME_PROPS, "type_of_program_sold", "how_many_dogs_need_training_", "remaining_balance_link", "payment_status", "vaccines_in_order_", "missing_vaccines", "forms", "pre_training_missing", "dealname", "main_goal_notes", "food", "medication"];

@@ -14,9 +14,8 @@ import { uniqueDogs } from "./chatOps";
 import { dogNameProblem, dogNameRef } from "./dogNames";
 import { DealProps, PropDef, dealContacts, hubspotConfigured, optionValue, propDefs, readContacts, readDeals, updateContact, updateDeal } from "./hubspot";
 import {
-  Answers, CLIENT_KEYS, CONTACT_PROPS, DEAL_PROPS, DOG_KEYS, DOG_NAME_PROPS, QUESTIONS, Ready, VACCINE_FILE_PROP, VACCINES, VaccineFile, VaccineState,
-  balanceOwed, blank, checklist, clearReady, isYes, matchSlots, vaccineStatus
-} from "./pretrainingFields";
+  Answers, CLIENT_KEYS, CONTACT_PROPS, DEAL_PROPS, DOG_KEYS, DOG_NAME_PROPS, FOOD_KEY, OLD_FOOD_KEY, QUESTIONS, Ready, VACCINE_FILE_PROP, VACCINES, VaccineFile, VaccineState,
+  balanceOwed, blank, checklist, clearReady, isYes, matchSlots, vaccineStatus, withOldFood } from "./pretrainingFields";
 import type { Item } from "./pretrainingFields";
 
 // Before-training checklist. HubSpot is the source of truth:
@@ -81,7 +80,8 @@ function buildProfile(dealId: string, row: DealRow | null, dogRows: DogRow[], bo
   const dogs = bookings.map((b): DogView => {
     const d = dogRows.find((x) => x.booking_id === b.id);
     const slot = d?.slot || 1;
-    const answers = slot === 1 ? pick(contact, DOG_KEYS) : { ...Object.fromEntries(DOG_KEYS.map((k) => [k, ""])), ...(d?.answers || {}) };
+    // Food answered before Dec 2026 sits under Company Name on the same record (see FOOD_KEY): it still counts
+    const answers = slot === 1 ? withOldFood(pick(contact, DOG_KEYS), contact) : withOldFood({ ...Object.fromEntries(DOG_KEYS.map((k) => [k, ""])), ...(d?.answers || {}) }, d?.answers);
     const vaccines = d?.vaccines || {};
     const files = [...(slot === 1 ? hubspotFiles(contact) : []), ...(vaccines.files || [])];
     const vaccine = vaccineStatus(vaccines, dealYes, files.length > 0, dealMissing(deal));
@@ -225,6 +225,8 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
       for (const o of ranked.slice(1)) for (const k of CONTACT_PROPS) if (blank(contact[k]) && !blank(o.c[k])) contact[k] = o.c[k];
       deal.__contacts = ids.join(";");
       let pending = { ...(old?.pending || {}) }, syncError: string | null = contactId ? null : "No contact on the HubSpot deal";
+      // A food answer still waiting to reach HubSpot from before the change goes to the food property, not to Company Name
+      if (OLD_FOOD_KEY in pending) { if (blank(pending[FOOD_KEY])) pending[FOOD_KEY] = pending[OLD_FOOD_KEY]; delete pending[OLD_FOOD_KEY]; }
       // 1. Answers saved in the app that HubSpot didn't take yet
       if (contactId && Object.keys(pending).length) {
         const r = await pushContact(contactId, pending);
@@ -385,7 +387,7 @@ export async function writeDealChecklist(dealId: string, deal: DealProps, defs: 
   const perDog = (f: (a: Answers) => string) => { const xs = p.dogs.map((d) => ({ n: d.name, v: f(d.answers || {}) })).filter((x) => x.v); return !xs.length ? "" : many ? xs.map((x) => `${x.n}: ${x.v}`).join(" | ") : xs[0].v; };
   const fill: Record<string, string> = {
     main_goal_notes: perDog((a) => val(a[GOALS_KEY]).split(/\s*[;,]\s*/).filter(Boolean).join(";")),
-    food: perDog((a) => val(a.company)),
+    food: perDog((a) => val(a[FOOD_KEY])),
     medication: perDog((a) => { const on = val(a.is_your_dog_on_any_medication__).toLowerCase(); return on === "no" || on === "false" ? "No" : on ? val(a.if_so__please_list_the_medication_) || "Yes" : ""; })
   };
   for (const [k, v] of Object.entries(fill)) if (defs.has(k) && v && v !== str(deal[k])) props[k] = v.slice(0, 2000);
