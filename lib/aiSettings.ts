@@ -36,10 +36,18 @@ export const DEFAULT_VACCINE_RULES = `- Three vaccines are needed: Rabies, Borde
 - Not sure: a puppy too young for rabies, a vet's exemption letter, a titer test, a record that is handwritten or too blurred to read with confidence, dates that could be read two ways, or a different dog's name. Say so and leave it to a person.`;
 const DEFAULTS: AiSettings = { formCheck: "suggest", handoverDrafts: true, captions: true, voice: true, messages: true, vaccineChecks: true, vaccineAuto: false, vaccineRules: DEFAULT_VACCINE_RULES, checklists: DEFAULT_CHECKLISTS };
 
-export async function aiSettings(sb: SupabaseClient = serviceClient()): Promise<AiSettings> {
-  const { data, error } = await sb.from("app_settings").select("key, value").like("key", "ai.%");
-  if (error) return DEFAULTS;
-  const v = new Map(((data || []) as { key: string; value: unknown }[]).map((r) => [r.key, r.value]));
+// Kept for a minute in this server instance: the chat check asked for them once per waiting chat, every 10 minutes
+// (175,000 reads in six weeks, each carrying every checklist). Saving on /a/ai forgets the copy, so that page is never behind.
+let kept: { at: number; rows: { key: string; value: unknown }[] } | null = null;
+export const forgetAiSettings = () => { kept = null; };
+export async function aiSettings(sb: SupabaseClient = serviceClient(), fresh = false): Promise<AiSettings> {
+  if (fresh || !kept || Date.now() - kept.at > 60_000) {
+    const { data, error } = await sb.from("app_settings").select("key, value").like("key", "ai.%");
+    if (error) return DEFAULTS;
+    kept = { at: Date.now(), rows: (data || []) as { key: string; value: unknown }[] };
+  }
+  const data = kept.rows;
+  const v = new Map(data.map((r) => [r.key, r.value]));
   const mode = v.get("ai.formCheck");
   const list = (k: Kind) => { const x = v.get(`ai.checklist.${k}`); return typeof x === "string" && x.trim() ? x : DEFAULT_CHECKLISTS[k]; };
   return {
@@ -52,5 +60,6 @@ export async function aiSettings(sb: SupabaseClient = serviceClient()): Promise<
 /** Saves one setting; returns an error message, or null. */
 export async function saveAiSetting(key: string, value: unknown, by: string, sb: SupabaseClient = serviceClient()): Promise<string | null> {
   const { error } = await sb.from("app_settings").upsert({ key: `ai.${key}`, value, updated_by: by, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  forgetAiSettings();
   return error ? (/app_settings|schema cache/i.test(error.message) ? "Run migration 055 in Supabase first." : error.message) : null;
 }

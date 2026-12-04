@@ -6,7 +6,7 @@ import { etParts } from "./chatRules";
 import { overbookedDays } from "./capacity";
 import { notifyBookings } from "./bookingEmail";
 import { endOfDay, expectedReports, BookingForReports, Kind } from "./reports";
-import { raiseIncident, resolveIncidents } from "./incidents";
+import { raiseIncident, resolveIncidents, mayBeOpen, openIncidentRefs } from "./incidents";
 import { SyncMode, dealDateProps, hsDate, hubspotConfigured, readDeals, stageLabel, syncMode } from "./hubspot";
 import { PlanIn, planDeal } from "./hubspotDates";
 import { auditSystem } from "./audit";
@@ -63,6 +63,8 @@ export async function syncHubspotDates(opts: { mode?: SyncMode; dealIds?: string
   try { deals = await readDeals([...byDeal.keys()].filter((id) => /^\d+$/.test(id)), [props.start.name, ...(props.end ? [props.end.name] : []), "hs_is_closed_won", "dealstage", "dealname", "client_status"]); }
   catch (e) { out.errors.push((e as Error).message); return out; }
 
+  // What's open on To do that a healthy deal would close: read once, so a deal with nothing open costs no write (it was one per deal, every run)
+  const openNow = await openIncidentRefs(["hubspot_problem", "booking_cancelled"], sb);
   // Open chats, so incidents link straight to the dog's chat
   const { data: chatRows } = await sb.from("chats").select("id, deal_key").eq("status", "open").in("deal_key", [...byDeal.keys()]);
   const chatOf = new Map(((chatRows || []) as { id: string; deal_key: string }[]).map((c) => [c.deal_key, c.id]));
@@ -117,7 +119,7 @@ export async function syncHubspotDates(opts: { mode?: SyncMode; dealIds?: string
       if (!hsStart) { await problem(dealId, list, `The deal has no ${props.start.label}.`); continue; }
       const { plan, problem: why } = planDeal(list, hsStart, hsEnd);
       if (why) { await problem(dealId, list, why); continue; }
-      if (write) await resolveIncidents({ kinds: ["hubspot_problem", "booking_cancelled"], ref: `deal:${dealId}` }, "automatic", "HubSpot deal is fine again", sb);
+      if (write && mayBeOpen(openNow, ["hubspot_problem", "booking_cancelled"], `deal:${dealId}`)) await resolveIncidents({ kinds: ["hubspot_problem", "booking_cancelled"], ref: `deal:${dealId}` }, "automatic", "HubSpot deal is fine again", sb);
       await hold(dealId, list, null);
       for (const x of plan) {
         const row = list.find((b) => b.id === x.id)!;

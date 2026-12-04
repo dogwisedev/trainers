@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /** The checklists submitted forms are checked against (lib/formCheck.ts). Any admin can change them. */
 export default async function AiChecklists() {
   await requireRole("admin", "settings");
-  const cfg = await aiSettings();
+  const cfg = await aiSettings(undefined, true); // this page always reads the settings afresh
   return (
     <>
       <div className="mb-4 flex items-center gap-3">

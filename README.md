@@ -417,6 +417,13 @@ Pulse opens on **Overview**: six questions, each one number for the range agains
 - **More** holds the Office lists, Where the work goes, and AI and automation, unchanged. Sales is unchanged. The Claude connector's Pulse is unchanged.
 - Until `076_chat_opens.sql` is run, App use says so and everything else works.
 
+## Fewer database requests (Dec 4)
+Supabase counted 3.3 million requests in six weeks, and about a third were jobs asking once per dog for things they could ask once, or writing when nothing had changed. Fixed:
+- **The 30-minute HubSpot reads** (`lib/pretraining.ts`, `lib/hubspotSync.ts`): what's open on To do is read once (`openIncidentRefs` in `lib/incidents.ts`), so a dog with nothing to close costs no write (it was two or three per dog, every run); a deal whose HubSpot answers haven't changed isn't written again (one write stamps all of them "read just now"); the deal's dogs and chats come from the lists already read instead of one read each.
+- **AI settings** (`lib/aiSettings.ts`) are kept for a minute per server instance instead of being read for every waiting chat; `/a/ai` always reads them afresh, and saving forgets the copy.
+- **An open chat screen** no longer writes "read up to here" on every 15-second check, only when a message arrives that it didn't have.
+Not changed: the chat check still asks per waiting chat for its unanswered messages (two reads each, every 10 minutes).
+
 ## The number on the app's icon
 On iPhone, iPad and installed desktop apps the home-screen icon carries the number of things waiting for that person: the same red numbers as the menu, added up. The app sets it when it's open (`components/AppBadge.tsx`) and the service worker sets it when a notification arrives (`public/sw.js` asks `/api/badge`), so it stays after the notifications are swiped away and clears once they've dealt with them. Android has no such number: its dot comes and goes with the notification, so there the reminders are the way back in. Notification links carry `?n=1`, which is how Pulse knows a notification brought someone in.
 

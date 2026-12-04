@@ -130,9 +130,12 @@ export function ChatThread(p: { chatId: string; me: Me; initial: ChatMsg[]; hasM
     if (latest.current) q = q.gt("created_at", new Date(new Date(latest.current).getTime() - OVERLAP_MS).toISOString());
     const { data } = await q;
     if (data?.length) {
+      // The catch-up always re-reads the newest message (the 15 s overlap), so "something came back" isn't "something new":
+      // the read mark only moves for a message this screen didn't have yet (it used to be written on every 15-second check)
+      const had = new Set(msgsRef.current.filter((m) => !m.local).map((m) => m.id)), news = (data as Local[]).some((m) => !had.has(m.id));
       setMsgs((cur) => merge(cur, data as Local[]));
       for (const m of data as Local[]) outbox.drop(m.id); // saved after all
-      if (document.visibilityState === "visible") markRead();
+      if (news && document.visibilityState === "visible") markRead();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sb, chatId, markRead]);

@@ -44,6 +44,19 @@ export async function raiseIncident(i: NewIncident, sb: SupabaseClient = service
   } catch (e) { console.error("incident", (e as Error).message); return false; }
 }
 
+/** Every live incident of these kinds, as "kind|ref": read once by a job that checks every dog, so it only writes for the
+ *  few that have something open (it used to send an update per dog on every run: 450,000 of them in six weeks).
+ *  null = couldn't tell (an error, or more than fit in one read): the caller then does what it always did. */
+export async function openIncidentRefs(kinds: IncidentKind[], sb: SupabaseClient = serviceClient()): Promise<Set<string> | null> {
+  try {
+    const { data, error } = await sb.from("chat_incidents").select("kind, ref").neq("status", "resolved").in("kind", kinds).not("ref", "is", null).limit(1000);
+    if (error || !data || data.length >= 1000) return null;
+    return new Set((data as { kind: string; ref: string }[]).map((i) => `${i.kind}|${i.ref}`));
+  } catch { return null; }
+}
+/** Is there something open to close? Unknown (null) counts as yes. */
+export const mayBeOpen = (open: Set<string> | null | undefined, kinds: IncidentKind[], ref: string) => !open || kinds.some((k) => open.has(`${k}|${ref}`));
+
 /** Closes live incidents of these kinds for one thing (by ref, report or chat). */
 export async function resolveIncidents(match: { kinds: IncidentKind[]; ref?: string; reportId?: string; chatId?: string }, by = "automatic", note?: string, sb: SupabaseClient = serviceClient()) {
   let q = sb.from("chat_incidents").update({ status: "resolved", resolved_at: new Date().toISOString(), resolved_by: by, resolved_note: note || null, auto_resolved: by === "automatic" })

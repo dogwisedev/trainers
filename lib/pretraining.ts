@@ -5,7 +5,7 @@ import { noteVaccineOutcome } from "./vaccineCheck";
 import { isDemo, serviceClient } from "./supabase";
 import { addDays, short } from "./dates";
 import { etParts } from "./chatRules";
-import { raiseIncident, resolveIncidents } from "./incidents";
+import { mayBeOpen, openIncidentRefs, raiseIncident, resolveIncidents } from "./incidents";
 import { alertAdmins } from "./adminAlert";
 import { auditSystem } from "./audit";
 import { PROGRAM_SOLD } from "./programs";
@@ -200,10 +200,15 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
   const [{ data: rows }, { data: dogRows }, { data: chats }, bookings] = await Promise.all([
     sb.from("pretraining_deals").select("*").in("deal_id", dealIds),
     sb.from("pretraining_dogs").select("*").in("deal_id", dealIds),
-    sb.from("chats").select("id, deal_key, client_user_id").in("deal_key", dealIds).eq("status", "open"),
+    sb.from("chats").select("id, deal_key, client_user_id, title, client_name").in("deal_key", dealIds).eq("status", "open"),
     bookingsFor(sb, dealIds)
   ]);
   const now = new Date().toISOString();
+  // Asked once for every deal, not once per dog (this job runs every 30 minutes over every live deal):
+  // what's open on To do that this job may need to close, and which deals have nothing new from HubSpot
+  const openNow = await openIncidentRefs(["check_vaccines", "not_ready", "hubspot_problem"], sb);
+  const openDogNames = (dealId: string) => (openNow ? [...openNow].filter((k) => k.startsWith(`hubspot_problem|dogname:${dealId}:`)).map((k) => k.slice("hubspot_problem|".length)) : null);
+  const unchanged: string[] = [];
 
   for (const dealId of dealIds) {
     try {
@@ -225,7 +230,9 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
         const r = await pushContact(contactId, pending);
         contact = { ...contact, ...pending }; out.pushed += r.sent; pending = r.pending; syncError = r.error;
       }
-      await sb.from("pretraining_deals").upsert({ deal_id: dealId, contact_id: contactId, deal, contact, pending, synced_at: now, sync_error: syncError, updated_at: now });
+      // Nothing new from HubSpot since the last read: the row is only stamped "read now", with all the others, after the loop
+      if (old?.synced_at && (old.contact_id || null) === contactId && (old.sync_error || null) === syncError && sameJson(old.deal, deal) && sameJson(old.contact, contact) && sameJson(old.pending || {}, pending)) unchanged.push(dealId);
+      else await sb.from("pretraining_deals").upsert({ deal_id: dealId, contact_id: contactId, deal, contact, pending, synced_at: now, sync_error: syncError, updated_at: now });
       // Agreed on the HubSpot form since the last read: the same record and welcome as in the app (once per deal)
       if (!blank(contact.signature) && blank((old?.contact as DealProps | undefined)?.signature)) await onSigned({ dealId, name: String(contact.signature), source: "hubspot", contact }, sb);
       // The client's personal before-training link, on their HubSpot contact for templates
@@ -234,9 +241,11 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
       const bks = bookings.filter((b) => b.hubspot_deal_id === dealId);
       const mine = ((dogRows || []) as DogRow[]).filter((d) => d.deal_id === dealId);
       const slots = matchSlots(bks.map((b) => { const d = mine.find((x) => x.booking_id === b.id); return { ...b, slot: d?.slot, slot_set_by: d?.slot_set_by }; }), DOG_NAME_PROPS.map((p) => str(deal[p])));
+      let dogsWritten = false;
       for (const b of bks) {
         const d = mine.find((x) => x.booking_id === b.id);
         if (!d) {
+          dogsWritten = true;
           // A dog 2–4 answered on the client's form before it was booked: its booking starts with those answers
           const slot = slots.get(b.id) || 1;
           const pre = slot > 1 && contactId ? await formAnswersFor(sb, contactId, [b.dog_name, str(deal[DOG_NAME_PROPS[slot - 1]])]).catch(() => null) : null;
@@ -244,31 +253,32 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
           await sb.from("pretraining_dogs").insert({ booking_id: b.id, deal_id: dealId, slot, ...(pre ? { answers: pre } : {}),
             ...(sent.length ? { vaccines: { files: sent.map((f) => ({ ...f, source: "app" })), status: "review" } } : {}) });
         }
-        else if (!d.slot_set_by && d.slot !== slots.get(b.id)) await sb.from("pretraining_dogs").update({ slot: slots.get(b.id), updated_at: now }).eq("booking_id", b.id);
+        else if (!d.slot_set_by && d.slot !== slots.get(b.id)) { dogsWritten = true; await sb.from("pretraining_dogs").update({ slot: slots.get(b.id), updated_at: now }).eq("booking_id", b.id); }
         out.dogs++;
       }
       // 2b. HubSpot is the source of truth for names: each dog's name (by its slot) and the client's name go onto the
       //     booking, the chat and unsent forms. The email is only filled in when the booking has none (it's the client's login).
-      try { await namesFromHubspot(sb, dealId, deal, contact, bks, mine, slots); } catch (e) { out.errors.push(`names ${dealId}: ${(e as Error).message}`); }
+      try { await namesFromHubspot(sb, dealId, deal, contact, bks, mine, slots, ((chats || []) as { id: string; deal_key: string; title: string | null; client_name: string | null }[]).filter((c) => c.deal_key === dealId)); } catch (e) { out.errors.push(`names ${dealId}: ${(e as Error).message}`); }
       // 2c. Dog names that look like two dogs in one box, or like a person: a To do item each
       try {
         const chat = ((chats || []) as { id: string; deal_key: string }[]).find((c) => c.deal_key === dealId)?.id || null;
-        for (const n of await flagDogNames(sb, dealId, deal, contact, bks, chat, !!opts.quietIncidents)) out.incidents.push(`Dog name: ${n}`);
+        for (const n of await flagDogNames(sb, dealId, deal, contact, bks, chat, !!opts.quietIncidents, openDogNames(dealId))) out.incidents.push(`Dog name: ${n}`);
       } catch (e) { out.errors.push(`dog names ${dealId}: ${(e as Error).message}`); }
       // 3. Readiness: tick "forms" in HubSpot, list what's missing, incidents a week out
-      const { data: fresh } = await sb.from("pretraining_dogs").select("*").eq("deal_id", dealId);
+      // The dogs are read again only if this pass added one or moved its slot: otherwise they're as they were read above
+      const fresh = dogsWritten ? (await sb.from("pretraining_dogs").select("*").eq("deal_id", dealId)).data : mine;
       const p = buildProfile(dealId, { deal_id: dealId, contact_id: contactId, deal, contact, pending, synced_at: now, sync_error: syncError }, (fresh || []) as DogRow[], bks, {});
       await writeDealChecklist(dealId, deal, dealDefs, p).catch((e) => out.errors.push(`deal ${dealId}: ${(e as Error).message}`));
       const chatId = ((chats || []) as { id: string; deal_key: string }[]).find((c) => c.deal_key === dealId)?.id || null;
       for (const dog of p.dogs) {
         // Vaccine records waiting for a check: tell admins straight away, whenever the start is
         const vref = `vax:${dog.booking.id}`;
-        if (!dog.vaccine.toCheck) await resolveIncidents({ kinds: ["check_vaccines"], ref: vref }, "automatic", "Vaccines checked", sb);
+        if (!dog.vaccine.toCheck) { if (mayBeOpen(openNow, ["check_vaccines"], vref)) await resolveIncidents({ kinds: ["check_vaccines"], ref: vref }, "automatic", "Vaccines checked", sb); }
         else if (!opts.quietIncidents && await raiseVaccineCheck(dog, chatId, sb)) out.incidents.push(`Check vaccines: ${dog.name}`);
         const ref = `ready:${dog.booking.id}`, b = dog.booking;
         const due = addDays(b.start_date, -READY_DAYS) <= t && t <= b.end_date;
         // Once the dog has started, "isn't ready to start" is moot (it used to stay, and even come back, during the whole program)
-        if (dog.ready.ready || t > b.start_date) { await resolveIncidents({ kinds: ["not_ready"], ref }, "automatic", dog.ready.ready ? "Everything is in" : "The dog has started", sb); continue; }
+        if (dog.ready.ready || t > b.start_date) { if (mayBeOpen(openNow, ["not_ready"], ref)) await resolveIncidents({ kinds: ["not_ready"], ref }, "automatic", dog.ready.ready ? "Everything is in" : "The dog has started", sb); continue; }
         if (!due || opts.quietIncidents) continue;
         const list = dog.ready.missing.map((i) => (i.detail ? `${i.label} (${i.detail})` : i.label)).join("; ");
         const soon = b.start_date <= addDays(t, 2);
@@ -292,7 +302,15 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
       }
     } catch (e) { out.errors.push(`deal ${dealId}: ${(e as Error).message}`); }
   }
+  // The deals with nothing new: one write for all of them says "read from HubSpot just now" (it was one write each)
+  for (let i = 0; i < unchanged.length; i += 200) await sb.from("pretraining_deals").update({ synced_at: now, updated_at: now }).in("deal_id", unchanged.slice(i, i + 200)).then(() => null, () => null);
   return out;
+}
+
+/** The same content, whatever order the database or HubSpot hands the keys back in. */
+export function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, norm((v as Record<string, unknown>)[k])]).filter(([, x]) => x !== undefined)) : v);
+  return JSON.stringify(norm(a ?? null)) === JSON.stringify(norm(b ?? null));
 }
 
 /**
@@ -300,7 +318,7 @@ export async function syncPretraining(opts: { dealIds?: string[]; sb?: SupabaseC
  * One To do item each ("Fix in HubSpot" / "Keep dog name"). It closes itself once the name is fixed in HubSpot; a name an
  * admin chose to keep is never flagged again. Returns the names newly flagged.
  */
-async function flagDogNames(sb: SupabaseClient, dealId: string, deal: DealProps, contact: DealProps, bks: BookingRow[], chatId: string | null, quiet: boolean): Promise<string[]> {
+async function flagDogNames(sb: SupabaseClient, dealId: string, deal: DealProps, contact: DealProps, bks: BookingRow[], chatId: string | null, quiet: boolean, openRefs: string[] | null = null): Promise<string[]> {
   const t = today(), live = bks.filter((b) => b.status !== "cancelled" && b.end_date >= t);
   const client = { first: str(contact.firstname), last: str(contact.lastname) };
   const flagged = new Map<string, { name: string; why: "two" | "person" }>();
@@ -309,7 +327,7 @@ async function flagDogNames(sb: SupabaseClient, dealId: string, deal: DealProps,
     if (why) flagged.set(dogNameRef(dealId, name), { name, why });
   }
   // Fixed in HubSpot (or the training is over): close what's no longer flagged
-  const { data: open } = await sb.from("chat_incidents").select("ref").eq("kind", "hubspot_problem").like("ref", `dogname:${dealId}:%`).neq("status", "resolved");
+  const open = openRefs ? openRefs.map((ref) => ({ ref })) : (await sb.from("chat_incidents").select("ref").eq("kind", "hubspot_problem").like("ref", `dogname:${dealId}:%`).neq("status", "resolved")).data;
   for (const i of (open || []) as { ref: string }[]) if (!flagged.has(i.ref)) await resolveIncidents({ kinds: ["hubspot_problem"], ref: i.ref }, "automatic", "Dog name fixed in HubSpot", sb);
   if (quiet || !flagged.size) return [];
   const raised: string[] = [];
@@ -517,7 +535,7 @@ export async function setCleared(dealId: string, bookingId: string, cleared: boo
 }
 
 /** Puts HubSpot's dog names and client name on the app's bookings (and the chat, and unsent forms). Logs every change. */
-async function namesFromHubspot(sb: SupabaseClient, dealId: string, deal: DealProps, contact: DealProps, bks: BookingRow[], mine: DogRow[], slots: Map<string, number>) {
+async function namesFromHubspot(sb: SupabaseClient, dealId: string, deal: DealProps, contact: DealProps, bks: BookingRow[], mine: DogRow[], slots: Map<string, number>, chatsOfDeal?: { id: string; title: string | null; client_name: string | null }[]) {
   const clean = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
   const client = [clean(contact.firstname), clean(contact.lastname)].filter(Boolean).join(" ");
   const email = clean(contact.email).toLowerCase();
@@ -553,7 +571,7 @@ async function namesFromHubspot(sb: SupabaseClient, dealId: string, deal: DealPr
   // The chat's title is every dog on the deal, and its client is the deal's contact: checked on every sync,
   // so a chat that was named "Your dog" (or before a name was fixed) catches up even if the bookings already had it right
   const title = uniqueDogs(bks.filter((b) => b.status !== "cancelled").map((b) => b.dog_name)).join(" & ");
-  const { data: openChats } = await sb.from("chats").select("id, title, client_name").eq("deal_key", dealId).eq("status", "open");
+  const openChats = chatsOfDeal || (await sb.from("chats").select("id, title, client_name").eq("deal_key", dealId).eq("status", "open")).data; // the sync passes the deal's open chats: it read them all at once
   for (const c of (openChats || []) as { id: string; title: string | null; client_name: string | null }[]) {
     const chatPatch: Record<string, string> = {};
     if (title && clean(c.title) !== title) chatPatch.title = title;
