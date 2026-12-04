@@ -1,6 +1,7 @@
 import { rollBadgeDays } from "./badgeData";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import "server-only";
+import { chatOwner } from "./chatOrder";
 import { serviceClient } from "./supabase";
 import { alertAdmins } from "./adminAlert";
 import { mailConfigured, sendMail } from "./mail";
@@ -113,15 +114,16 @@ export async function runChatChecks(now = new Date()) {
         .filter((x) => x.status !== "cancelled").sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""))
         .map((x) => x.dog_name)).join(" & ");
       if (dogNames && dogNames !== c.title) { await sb.from("chats").update({ title: dogNames }).eq("id", c.id); c.title = dogNames; }
-      // The chat belongs to whoever has the dog today (after a trainer change mid-training, it moves on the change day)
+      // The chat belongs to whoever has the dog today (after a trainer change mid-training, it moves on the change day);
+      // before pickup, to the trainer of the next live booking (lib/chatOrder.ts: chatOwner)
       const todayEt = etParts(now).date;
-      const inCare = (bs as (Span & { trainer_id?: string; trainers?: { name: string } | null })[]).filter((x) => x.status !== "cancelled" && x.start_date <= todayEt && x.end_date > todayEt);
-      const carers = [...new Set(inCare.map((x) => x.trainer_id).filter((x): x is string => !!x))];
-      if (carers.length === 1 && carers[0] !== c.trainer_id) {
-        const name = inCare.find((x) => x.trainer_id === carers[0])?.trainers?.name || null;
-        await sb.from("chats").update({ trainer_id: carers[0], trainer_name: name }).eq("id", c.id);
-        await auditSystem("Moved a chat to the dog's new trainer", `${c.title || "Dog"} (${c.client_name || "client"}): from ${c.trainer_name || "the previous trainer"} to ${name || "the new trainer"}, who has the dog from today.`, { link: `/a/chats/${c.id}` });
-        c.trainer_id = carers[0]; c.trainer_name = name;
+      const all = bs as (Span & { trainer_id?: string; trainers?: { name: string } | null })[];
+      const owner = chatOwner(all, c.trainer_id, todayEt);
+      if (owner) {
+        const name = all.find((x) => x.trainer_id === owner)?.trainers?.name || null, now_ = all.some((x) => x.status !== "cancelled" && x.trainer_id === owner && x.start_date <= todayEt && x.end_date > todayEt);
+        await sb.from("chats").update({ trainer_id: owner, trainer_name: name }).eq("id", c.id);
+        await auditSystem("Moved a chat to the dog's new trainer", `${c.title || "Dog"} (${c.client_name || "client"}): from ${c.trainer_name || "the previous trainer"} to ${name || "the new trainer"}, who ${now_ ? "has the dog from today" : "is booked for the dog next"}.`, { link: `/a/chats/${c.id}` });
+        c.trainer_id = owner; c.trainer_name = name;
       }
       // A person's reply: the trainer, or someone in the office (migration 049). The app's automatic posts don't answer a client.
       // "No reply needed" from To do counts as an answer too (migration 052)

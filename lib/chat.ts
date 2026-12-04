@@ -4,6 +4,8 @@ import { ensureClientUser, sendChatInvite } from "./authEmail";
 import { ensureChatFolder, driveConfigured, uploadFile } from "./drive";
 import { dealKey, MediaRef } from "./chatTypes";
 import { Booking } from "./types";
+import { chatOwner } from "./chatOrder";
+import { etParts } from "./chatRules";
 
 // Booking chats, created by the server. One chat per HubSpot deal (a two-dog booking is one chat).
 // Clients are emailed their chat link automatically 7 days before training (lib/autoInvite.ts; CHAT_AUTO_INVITE=off to stop it).
@@ -35,6 +37,19 @@ export async function ensureChatsForBookings(bookings: B[], opts: { invite?: boo
       } else { chat = ins.data; created = true; await postWelcome(ins.data.id, ins.data.title || "your dog", ins.data.trainer_name); }
     }
     if (!chat) continue;
+    // Booked again after a postpone, or with a different trainer: the chat goes to whoever has the dog next, now, not on pickup day
+    if (!created) {
+      try {
+        const { data: deal } = await sb.from("bookings").select("start_date, end_date, status, trainer_id, trainers(name)").or(`hubspot_deal_id.eq.${key},id.eq.${/^[0-9a-f-]{36}$/i.test(key) ? key : "00000000-0000-0000-0000-000000000000"}`);
+        const rows = (deal || []) as unknown as { start_date: string; end_date: string; status: string; trainer_id: string | null; trainers: { name: string } | null }[];
+        const owner = chatOwner(rows, chat.trainer_id, etParts(new Date()).date);
+        if (owner) {
+          const name = rows.find((r) => r.trainer_id === owner)?.trainers?.name || null;
+          await sb.from("chats").update({ trainer_id: owner, trainer_name: name }).eq("id", chat.id);
+          chat.trainer_id = owner; chat.trainer_name = name;
+        }
+      } catch { /* the 10-minute chat check makes the same move */ }
+    }
     // Attach the client's login once we know their email
     if (!chat.client_user_id && (email || chat.client_email)) {
       try {

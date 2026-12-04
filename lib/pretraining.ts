@@ -53,12 +53,18 @@ function hubspotFiles(contact: DealProps): VaccineFile[] {
 
 // ── Reading ──────────────────────────────────────────────────────────────────
 
+/** A deal's dogs: its bookings that aren't cancelled. A dog postponed and booked again (or moved to another trainer that
+ *  way) leaves a cancelled booking behind, and those used to count as more dogs: three "Lexi" tabs, "HubSpot says 1 dog,
+ *  3 booked", a "not ready" item each, and the client's answers attached to the wrong one. Only when every booking on the
+ *  deal is cancelled are they all kept, so a cancelled dog's page still shows its answers. */
+export const dealDogs = <T extends { status: string }>(bks: T[]): T[] => { const live = bks.filter((b) => b.status !== "cancelled"); return live.length ? live : bks; };
+
 async function bookingsFor(sb: SupabaseClient, dealIds: string[]) {
   if (!dealIds.length) return [] as BookingRow[];
   // A one-off database error used to come back as "no bookings", which showed as "Couldn't load from HubSpot": try once more, then throw
   for (let attempt = 1; ; attempt++) {
     const { data, error } = await sb.from("bookings").select("id, dog_name, client_name, client_email, program, start_date, end_date, status, trainer_id, created_at, hubspot_deal_id, trainers(name)").in("hubspot_deal_id", dealIds);
-    if (!error) return (data || []) as unknown as BookingRow[];
+    if (!error) { const all = (data || []) as unknown as BookingRow[]; return dealIds.flatMap((id) => dealDogs(all.filter((b) => b.hubspot_deal_id === id))); }
     if (attempt >= 2) throw new Error(`Couldn't read the bookings: ${error.message}`);
     await new Promise((ok) => setTimeout(ok, 400));
   }

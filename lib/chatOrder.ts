@@ -62,3 +62,18 @@ export function groupWithUnread(placed: Placed[], isUnread: (c: ChatRow) => bool
   const rest = placed.filter((p) => !isUnread(p.chat));
   return [...(unread.length ? [{ group: "unread", label: "Needs a reply", items: unread }] : []), ...groupChats(rest)];
 }
+
+/** Whose chat this is: the trainer who has the dog today; before pickup (nobody has it today), the trainer of the next
+ *  booking that isn't cancelled. null = leave it where it is (several trainers today, nothing coming, or the chat's trainer
+ *  still has a live booking on the deal). A booking made again after a postpone (or with a different trainer) gets the
+ *  chat at once: it used to stay with the cancelled booking's trainer until pickup day, so the new trainer couldn't
+ *  write to the client before pickup. `today` is the Eastern date. */
+export function chatOwner(bookings: (Span & { trainer_id?: string | null })[], current: string | null, today: string): string | null {
+  const live = bookings.filter((b) => b.status !== "cancelled" && b.trainer_id);
+  const carers = [...new Set(live.filter((b) => b.start_date <= today && b.end_date > today).map((b) => b.trainer_id!))];
+  if (carers.length === 1) return carers[0] !== current ? carers[0] : null;
+  if (carers.length > 1) return null;
+  if (current && live.some((b) => b.trainer_id === current && b.end_date > today)) return null;   // theirs, still coming up
+  const next = live.filter((b) => b.start_date > today).sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+  return next && next.trainer_id !== current ? next.trainer_id! : null;
+}

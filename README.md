@@ -417,6 +417,12 @@ Pulse opens on **Overview**: six questions, each one number for the range agains
 - **More** holds the Office lists, Where the work goes, and AI and automation, unchanged. Sales is unchanged. The Claude connector's Pulse is unchanged.
 - Until `076_chat_opens.sql` is run, App use says so and everything else works.
 
+## Postponed and booked again: the chat and the dogs follow (Dec 4)
+A dog postponed (its booking is cancelled, the deal goes on Standby) and booked again later, often with another trainer, has a cancelled booking left on the deal for each time. Two things went wrong with that, both fixed:
+- **The chat stayed with the old trainer until pickup day**, so the new trainer couldn't write to the client before pickup (Lexi: booked with Nicole, chat still Devon's). Now the chat belongs to the trainer who has the dog today, or before pickup to the trainer of the next booking that isn't cancelled (`chatOwner` in `lib/chatOrder.ts`). It moves when the booking is made (`lib/chat.ts`) and on every 10-minute chat check, which also catches chats already stuck. A split (trainer change mid-training) still moves on the change day.
+- **Cancelled bookings counted as dogs** in Before training: one tab each, "HubSpot says 1 dog, 3 booked", a "not ready" To do item each, and the client's answers attached to the wrong one. Now a deal's dogs are its bookings that aren't cancelled (`dealDogs` in `lib/pretraining.ts`); all of them only when every booking on the deal is cancelled.
+"Change trainer" on a booking is still the cleanest way to move a dog that hasn't been postponed: same booking, deal, chat and forms.
+
 ## Food is its own HubSpot property (Dec 4)
 "What food does your dog eat?" used to be saved into the HubSpot contact's **Company Name** (`company`): the old HubSpot intake form was built on that box with its label changed, and the app followed it. It's now saved into **"What is your dog's current food and feeding schedule?"** (`what_is_your_dog_s_current_food_and_feeding_schedule_`), set in one place: `FOOD_KEY` in `lib/pretrainingFields.ts`. The app no longer writes Company Name. Food answered before the change still shows and still counts as answered (`withOldFood` reads Company Name when the food property is empty), so nobody is chased again; once the old values have been copied across in HubSpot and Company Name cleared, that fallback simply stops being used. The deal's Food box is filled as before.
 
