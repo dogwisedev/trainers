@@ -4,6 +4,7 @@ import { Pill } from "@/components/ui";
 import { AiHelp } from "@/components/AiHelp";
 import { WorkPanel } from "@/components/WorkPanel";
 import { TodoAge } from "@/components/TodoAge";
+import { TrainerCases } from "@/components/TrainerCases";
 import { TrainerWins } from "@/components/TrainerWins";
 import { PulseRefresh } from "@/components/PulseRefresh";
 import type { Card, OfficeView, Pulse, SalesView, Tile, View } from "@/lib/pulse";
@@ -317,6 +318,7 @@ export function PulseView({ p, q, people = false }: { p: Pulse; q: Q; people?: b
         </div>
         <TrainerTable rows={sortTrainers(busy, sort)} sort={sort} sortHref={(k) => href(q, { s: k === "hand" ? undefined : k })} />
         {p.trainers.length > busy.length && <p className="mt-3 text-small text-ink-soft">{p.trainers.length - busy.length} trainers had no dogs in this range.</p>}
+        <TrainerCases from={p.range.from} label={p.range.label} />
         <TrainerWins from={p.range.from} label={p.range.label} />
       </>}
 

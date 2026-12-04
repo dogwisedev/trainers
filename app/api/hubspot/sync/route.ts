@@ -11,6 +11,7 @@ import { cronRan } from "@/lib/cronHealth";
 import { announceRecentWins } from "@/lib/salesWin";
 import { announceRecentLeads } from "@/lib/leadAlert";
 import { pullHubspotWork } from "@/lib/work";
+import { syncCases } from "@/lib/cases";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -43,6 +44,8 @@ export async function GET(req: Request) {
   // New sales and Bark leads the HubSpot webhook didn't announce in Buzz (it normally has, within seconds): at most 10 each a run
   const sales = dry ? null : await announceRecentWins().catch((e) => ({ posted: 0, errors: [(e as Error).message] }));
   const leads = dry ? null : await announceRecentLeads().catch((e) => ({ posted: 0, errors: [(e as Error).message] }));
+  // Cases: what the team changed on the HubSpot tickets since the last check (the app's own changes are already there)
+  const cases = dry ? null : await syncCases().catch((e) => ({ seen: 0, written: 0, closed: 0, errors: [(e as Error).message] }));
   if (cron) await cronRan("hubspot", !result.errors.length, [...result.errors, ...(unbooked?.errors || [])].slice(0, 3).join("; ") || null);
-  return NextResponse.json({ ...result, pretraining, unbooked, standby, program, formLinks, sales, leads, work });
+  return NextResponse.json({ ...result, pretraining, unbooked, standby, program, formLinks, sales, leads, work, cases });
 }

@@ -5,6 +5,7 @@ import { getViewer } from "@/lib/data";
 import { isDemo, serviceClient } from "@/lib/supabase";
 import { qaFlag } from "@/lib/qaBox";
 import { openTicketsFor, saveCaseUpdate, type CaseAction } from "@/lib/caseUpdates";
+import { logOnOpenCase } from "@/lib/cases";
 
 // Watch list and client notes (migration 060).
 type R = { ok: boolean; message: string };
@@ -78,8 +79,10 @@ export async function caseUpdateAction(bookingId: string, text: string, forSean:
     const { data: b } = await serviceClient().from("bookings").select("id, hubspot_deal_id, client_name, dog_name").eq("id", bookingId).maybeSingle();
     if (!b) return { ok: false, message: "Dog not found." };
     const r = await saveCaseUpdate({ dealId: b.hubspot_deal_id || "", bookingId, client: b.client_name, dog: b.dog_name || "", text, by: name(v), forSean, actions: actions.slice(0, 3) });
+    // The same words go on the client's open case (the HubSpot ticket), unless this update closed it; "Needs Sean" passes the case to Sean
+    const also = r.ok && b.hubspot_deal_id && !actions.some((a) => a.kind === "close_ticket") ? await logOnOpenCase(b.hubspot_deal_id, text, name(v), forSean) : "";
     revalidatePath(`/a/dogs/${bookingId}`);
-    return r;
+    return also ? { ...r, message: `${r.message}${also}` } : r;
   });
 }
 export async function ticketsForAction(bookingId: string): Promise<{ id: string; subject: string }[]> {

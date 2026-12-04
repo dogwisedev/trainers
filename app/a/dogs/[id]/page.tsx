@@ -44,6 +44,9 @@ import { ClientNotes, QaFlagButton, WatchButton } from "@/components/ClientCare"
 import { qaFlagOf } from "@/lib/qaBox";
 import { CaseUpdate } from "@/components/CaseUpdate";
 import { recentCaseUpdates } from "@/lib/caseUpdates";
+import { caseOfBooking, refreshCase } from "@/lib/cases";
+import { caseLabel, caseTone, parseSubject } from "@/lib/caseRules";
+import { CaseBody, CaseTitle, NewCase } from "@/components/CasePanel";
 import { notesOf, watchOf } from "@/lib/clientCare";
 import { Avatar, Pill } from "@/components/ui";
 
@@ -55,7 +58,7 @@ const TABS: { key: Tab; label: string }[] = [{ key: "overview", label: "Overview
 const long = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 // One page per dog (a booking): everything about it in one place, with the HubSpot deal one click away.
-export default async function DogPageView({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string } }) {
+export default async function DogPageView({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; case?: string } }) {
   const v = await requireRole("admin", "dogs");
   if (isDemo()) return <p className="panel p-6 text-ink-soft">Dog pages need the database: not available in demo mode.</p>;
   const tab = (TABS.some((t) => t.key === searchParams.tab) ? searchParams.tab : "overview") as Tab;
@@ -100,6 +103,13 @@ export default async function DogPageView({ params, searchParams }: { params: { 
 
   // Watch list and client notes (migration 060)
   const [watch, notes, qa, caseUpds] = isDemo() ? [null, [], null, []] : await Promise.all([watchOf(b.id), notesOf(b.hubspot_deal_id || b.id, true), b.hubspot_deal_id ? qaFlagOf(b.hubspot_deal_id).catch(() => null) : Promise.resolve(null), b.hubspot_deal_id ? recentCaseUpdates(b.hubspot_deal_id).catch(() => []) : Promise.resolve([])]);
+  // The client's case (a HubSpot ticket, migration 078). An open one is re-read from HubSpot when the copy is over two
+  // minutes old, so a change made there a moment ago shows here (capped at 2.5 seconds: the page never waits on HubSpot).
+  let kase = isDemo() ? { open: null, last: null, ready: false } : await caseOfBooking(b).catch(() => ({ open: null, last: null, ready: false }));
+  if (kase.open && Date.now() - Date.parse(kase.open.synced_at || "") > 2 * 60e3) {
+    const got = await Promise.race([refreshCase(kase.open.ticket_id).catch(() => undefined), new Promise<undefined>((ok) => setTimeout(() => ok(undefined), 2500))]);
+    if (got !== undefined) kase = got && got.open ? { ...kase, open: got } : await caseOfBooking(b).catch(() => kase);
+  }
   return (
     <>
       {/* The dog's name, status and tabs stay pinned while the page scrolls (on a phone, just the tabs, under the top bar) */}
@@ -111,6 +121,7 @@ export default async function DogPageView({ params, searchParams }: { params: { 
           <div className="min-w-0">
           <h1 className="flex flex-wrap items-center gap-2 text-h1 font-extrabold leading-tight">{b.dog_name || "Dog"} <Pill tone={status.tone}>{status.label}</Pill>
             {b.status !== "cancelled" && b.end_date >= today && missing !== null && <Link prefetch={false} href={dogPage(b.id, "before")}><Pill tone={missing ? "heart" : "mint"}>{missing ? `${missing} missing before training` : r?.dog.cleared ? "OK to start" : "Ready"}</Pill></Link>}
+            {kase.open && <Link prefetch={false} href={`${dogPage(b.id)}#case`}><Pill tone={caseTone(kase.open) === "heart" ? "heart" : "biscuit"}>{caseLabel(kase.open)}</Pill></Link>}
           </h1>
           {b.status === "cancelled" && (b as { cancel_reason?: string | null }).cancel_reason && (() => {
             const c = b as { cancel_reason?: string | null; cancel_note?: string | null; cancelled_by?: string | null; cancelled_at?: string | null };
@@ -142,7 +153,19 @@ export default async function DogPageView({ params, searchParams }: { params: { 
         {tab === "overview" && (
           <div className="space-y-5">
             <ClientNotes dealKey={b.hubspot_deal_id || b.id} notes={notes} admin path={`/a/dogs/${b.id}`} />
-            {b.hubspot_deal_id && !isDemo() && <CaseUpdate bookingId={b.id} updates={caseUpds} />}
+            {realDeal && kase.ready && (
+              <section id="case" className="panel scroll-mt-28 p-4">
+                <CaseTitle>Case</CaseTitle>
+                {kase.open ? <>
+                  <p className="mb-3 mt-0.5 text-small text-ink-soft">{parseSubject(kase.open.subject).rest || "This client"}&apos;s open ticket in HubSpot. Anything changed here is saved there straight away, and the other way round.</p>
+                  <CaseBody c={kase.open} bookingId={b.id} />
+                </> : <>
+                  <p className="mb-3 mt-0.5 text-small text-ink-soft">{kase.last ? `No case open. The last one closed ${short((kase.last.closed_at || "").slice(0, 10) || today)}${kase.last.resolution ? ` (${kase.last.resolution})` : ""}.` : "No case open for this client."}</p>
+                  <NewCase bookingId={b.id} dog={b.dog_name || "The dog"} flagged={!!qa} startOpen={searchParams.case === "new"} />
+                </>}
+              </section>
+            )}
+            {b.hubspot_deal_id && !isDemo() && <CaseUpdate bookingId={b.id} updates={caseUpds} onCase={!!kase.open} />}
             {((incs || []) as { id: string; kind: IncidentKind; detail: string | null }[]).length > 0 && (
               <section>
                 <h2 className="group-title">To do for {b.dog_name || "this dog"}</h2>

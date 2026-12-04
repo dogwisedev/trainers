@@ -16,6 +16,8 @@ import { dayName, historyLines, openNudges, suggestCheckIn, type ChaseInfo, type
 import { quoConfigured, toE164 } from "./quo";
 import { ruleNeeds } from "./clientNeeds";
 import { Extension, extStatus } from "./extensions";
+import { openCasesLight } from "./cases";
+import { caseLabel, caseTodos, caseTone, ticketUrl } from "./caseRules";
 
 // The admin "To do" list: everything that needs a person, in one place, most urgent first.
 // Sources: open incidents (chats, forms, bookings, HubSpot, before training), forms sent in for review,
@@ -49,6 +51,8 @@ export type TodoItem = {
   back?: { did: string; by: string; at: string };     // came back: what was done, by whom, when
   passed?: { by: string; at: string };    // passed to Pedro
   parkable?: boolean;
+  caseOf?: { id: string; label: string; tone: "heart" | "biscuit" | "line" }; // the client has an open case (a HubSpot ticket): shown as a chip, links to it
+  caseNew?: string;     // a client item with no case yet: where to open one
   pattern?: string;     // "worries adding up" on this chat: "Looked into it" puts it aside for a week   // a client question about money, a refund, cancelling or dates: a decision for Sean, shown first and owned by him // a client item a person can close: "No reply needed" (waiting) / "Handled" (office question, urgent)    // handed to the office by the reminder ladder: history, a suggested check-in, Send in app / Text / Call (no Done: it clears itself)
 };
 /** late: forms past their deadline. beforeApp: handover reports due before the app took over the forms (still needed for the certificate). */
@@ -360,6 +364,27 @@ async function buildTodoUncached(): Promise<TodoData> {
         text: `${dog}: $${Number(x.price).toLocaleString("en-US")} extension not paid yet`, detail: `${who}. ${x.days} extra day${x.days === 1 ? "" : "s"} (${span}). ${x.link_sent_at ? `Link emailed ${short(x.link_sent_at.slice(0, 10))}.` : "The link hasn't been emailed."} Send it again, or mark it paid if it came in another way.`,
         primary: { label: "Open", href: `/a/dogs/${b.id}#extensions` } });
     }
+  }
+
+  // ── Cases (HubSpot tickets, migration 078): Sean's join his decisions; one that has sat past its time comes back. Every
+  //    other item about a client with an open case carries the case as a chip. ──
+  const cases = await openCasesLight(sb).catch(() => []);
+  if (cases.length) {
+    const now = new Date(), byBooking = new Map(cases.filter((c) => c.booking_id).map((c) => [c.booking_id!, c])), byDeal = new Map(cases.filter((c) => c.deal_id).map((c) => [c.deal_id!, c]));
+    for (const i of items) {
+      const bid = (i.dogHref || "").match(/\/a\/dogs\/([0-9a-f-]{36})/i)?.[1], did = (i.hubspot || "").match(/\/0-3\/(\d+)/)?.[1];
+      const c = (bid && byBooking.get(bid)) || (did && byDeal.get(did)) || null;
+      if (c) i.caseOf = { id: c.ticket_id, label: caseLabel(c, now), tone: caseTone(c, now) };
+    }
+    for (const t of caseTodos(cases, now)) items.push({
+      key: t.key, group: t.group, tone: t.tone, icon: "deal", decision: t.decision, since: t.since, text: t.text, detail: t.detail, poc: t.decision ? "Sean" : moneyOwner,
+      primary: { label: "Open case", href: `/a/cases#c-${t.ticketId}` }, dogHref: t.bookingId ? `/a/dogs/${t.bookingId}` : undefined, hubspot: ticketUrl(t.ticketId)
+    });
+  }
+  // A client asking the office, an urgent message, worries adding up or a money ask, with no case yet: one tap to open one
+  for (const i of items) {
+    const bid = (i.dogHref || "").match(/\/a\/dogs\/([0-9a-f-]{36})/i)?.[1];
+    if (bid && i.hubspot && !i.caseOf && !i.key.startsWith("case") && (i.decision || i.pattern || ["client_office", "client_urgent", "client_pileup", "booking_cancelled"].includes(i.kind || ""))) i.caseNew = `/a/dogs/${bid}?case=new#case`;
   }
 
   // ── Background jobs that stopped running (alerts, emails and syncs depend on them) ──

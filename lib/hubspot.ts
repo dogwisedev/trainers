@@ -111,8 +111,8 @@ export function hsDate(v: string | null | undefined): string | null {
 
 export type PropDef = { name: string; label: string; type: string; fieldType: string; options: { label: string; value: string; hidden?: boolean }[] };
 const defCache: Record<string, { at: number; defs: Map<string, PropDef> }> = {};
-/** All property definitions of an object type (contacts / deals), cached for an hour. */
-export async function propDefs(object: "contacts" | "deals"): Promise<Map<string, PropDef>> {
+/** All property definitions of an object type (contacts / deals / tickets), cached for an hour. */
+export async function propDefs(object: "contacts" | "deals" | "tickets"): Promise<Map<string, PropDef>> {
   const c = defCache[object];
   if (c && Date.now() - c.at < 3600e3) return c.defs;
   const { results } = await hs<{ results: PropDef[] }>(`/crm/v3/properties/${object}?archived=false`);
@@ -420,6 +420,58 @@ export async function searchTickets(query: string, filters: { propertyName: stri
 }
 export async function updateTicket(id: string, properties: Record<string, string>) {
   await hs(`/crm/v3/objects/tickets/${id}`, { method: "PATCH", body: JSON.stringify({ properties }) });
+}
+
+// ── Tickets as cases (lib/cases.ts, migration 078). Token scope: tickets. ──
+export type Ticket = { id: string; properties: DealProps };
+type TFilter = { propertyName: string; operator: string; value?: string; values?: string[] };
+/** Every ticket matching any of `groups` (each a list of filters that must all hold), oldest first. Up to `max`. */
+export async function ticketsWhere(groups: TFilter[][], properties: string[], max = 1000): Promise<Ticket[]> {
+  const out: Ticket[] = [];
+  let after: string | undefined;
+  while (out.length < max) {
+    const res = await hs<SearchPage>("/crm/v3/objects/tickets/search", { method: "POST", body: JSON.stringify({
+      filterGroups: groups.map((filters) => ({ filters })), properties, sorts: [{ propertyName: "createdate", direction: "ASCENDING" }], limit: 100, ...(after ? { after } : {})
+    }) });
+    out.push(...(res.results || []).map((r) => ({ id: String(r.id), properties: r.properties || {} })));
+    after = res.paging?.next?.after;
+    if (!after) break;
+  }
+  return out;
+}
+/** Tickets by id, with each of `history`'s past values (newest first) when asked. */
+export async function readTickets(ids: string[], properties: string[], history: string[] = []): Promise<Map<string, { properties: DealProps; history: Record<string, PropChange[]> }>> {
+  const out = new Map<string, { properties: DealProps; history: Record<string, PropChange[]> }>();
+  const uniq = [...new Set(ids.filter((id) => /^\d+$/.test(id)))], step = history.length ? 50 : 100;
+  for (let i = 0; i < uniq.length; i += step) {
+    const res = await hs<{ results?: { id: string; properties: DealProps; propertiesWithHistory?: Record<string, PropChange[]> }[] }>("/crm/v3/objects/tickets/batch/read", {
+      method: "POST", body: JSON.stringify({ inputs: uniq.slice(i, i + step).map((id) => ({ id })), properties, ...(history.length ? { propertiesWithHistory: history } : {}) })
+    });
+    for (const r of res.results || []) out.set(String(r.id), { properties: r.properties || {}, history: r.propertiesWithHistory || {} });
+  }
+  return out;
+}
+/** The deals each ticket is linked to. */
+export async function ticketDeals(ticketIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const uniq = [...new Set(ticketIds.filter((id) => /^\d+$/.test(id)))];
+  for (let i = 0; i < uniq.length; i += 100) {
+    const res = await hs<{ results?: { from: { id: string }; to: { toObjectId: number | string }[] }[] }>("/crm/v4/associations/tickets/deals/batch/read", {
+      method: "POST", body: JSON.stringify({ inputs: uniq.slice(i, i + 100).map((id) => ({ id })) })
+    });
+    for (const r of res.results || []) if (r.to?.length) out.set(String(r.from.id), [...new Set(r.to.map((t) => String(t.toObjectId)))]);
+  }
+  return out;
+}
+/** A new ticket. Returns its id. */
+export async function createTicket(properties: Record<string, string>): Promise<string> {
+  const r = await hs<{ id: string }>("/crm/v3/objects/tickets", { method: "POST", body: JSON.stringify({ properties }) });
+  return String(r.id);
+}
+/** Links a ticket to a deal or a contact (HubSpot's default link between the two). */
+export async function linkTicket(ticketId: string, to: "deals" | "contacts", id: string) {
+  try { await hs(`/crm/v4/objects/tickets/${ticketId}/associations/default/${to}/${id}`, { method: "PUT" }); }
+  catch (e) { if (!/JSON|Unexpected end/i.test((e as Error).message)) throw e; } // an empty reply to a link that worked isn't an error
 }
 /** Deals in a pipeline (optionally in given stages), with the given properties. Up to 300. */
 export async function dealsInPipeline(pipeline: string, stages: string[], properties: string[]): Promise<{ id: string; properties: DealProps }[]> {

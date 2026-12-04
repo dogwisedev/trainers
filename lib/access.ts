@@ -32,7 +32,7 @@ export const PAGES: { key: PageKey; label: string; what: string; home: string }[
   { key: "sales", label: "Sales", what: "Everyone's sales and balances", home: "/a/sales" },
   { key: "trainers", label: "Trainers", what: "Trainer profiles, kennels, training materials", home: "/a/trainers" },
   { key: "payslips", label: "Payslips", what: "Payslips, pay runs and pay rates", home: "/a/trainers?view=pay" },
-  { key: "tower", label: "Tower", what: "Risk, decisions and the watch list", home: "/a/tower" },
+  { key: "tower", label: "Tower", what: "Risk, decisions, the watch list and cases", home: "/a/tower" },
   { key: "pulse", label: "Pulse", what: "The dashboard", home: "/a/pulse" },
   { key: "settings", label: "Settings", what: "Terms & Conditions and form checklists", home: "/a/terms" },
   { key: "log", label: "Activity log", what: "Everything everyone did, by day", home: "/a/log" },

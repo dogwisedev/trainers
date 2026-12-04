@@ -241,6 +241,7 @@ function Item({ i, canQuiet = false, nested = false, strip = "" }: { i: TodoItem
           {i.since && <span className={`rounded-full px-2 py-0.5 font-semibold ${d >= 2 ? "bg-heart text-white" : "bg-paper text-ink-soft"}`}>{d >= 2 ? `Open ${Math.floor(d)} days` : ago(i.since)}</span>}
           {i.since && !nested && <span className={`rounded-full px-2 py-0.5 font-semibold ${i.poc ? "bg-mint-wash text-fern" : "bg-biscuit-wash text-warn"}`}>{i.poc ? `Owner: ${i.poc}` : "No owner"}</span>}
           {(i.parks || 0) > 0 && !i.passed && <span className="rounded-full bg-biscuit-wash px-2 py-0.5 font-semibold text-warn">Parked {i.parks === 1 ? "once" : i.parks === 2 ? "twice" : "3 times"}</span>}
+          {i.caseOf && <Link prefetch={false} href={`/a/cases#c-${i.caseOf.id}`} className={`rounded-full px-2 py-0.5 font-semibold hover:underline ${i.caseOf.tone === "heart" ? "bg-heart-wash text-heart" : "bg-biscuit-wash text-warn"}`}>{i.caseOf.label}</Link>}
         </p>
         <div className="mt-2.5 flex flex-wrap items-start gap-2">
           {/* On its own, a trainer item has Call and Message on the same row; inside a trainer's card those are on the contact card */}
@@ -251,6 +252,7 @@ function Item({ i, canQuiet = false, nested = false, strip = "" }: { i: TodoItem
           {link && <Link prefetch={false} href={link.href} className="font-semibold text-ink-soft underline">{/chat/i.test(link.label) ? "Open chat" : "Open dog"}</Link>}
           {i.dogHref && i.primary?.href !== i.dogHref && <Link prefetch={false} href={i.dogHref} className="font-semibold text-ink-soft underline">Open dog</Link>}
           {i.hubspot && !primary?.external && <a href={i.hubspot} target="_blank" rel="noopener" className="font-semibold text-ink-soft underline">HubSpot</a>}
+          {i.caseNew && <Link prefetch={false} href={i.caseNew} className="font-semibold text-ink-soft underline">Open a case</Link>}
           {canQuiet && i.quietChatId && <QuietChatButton chatId={i.quietChatId} quiet={false} small />}
           {!!i.chase?.history.length && (
             <details className="w-full">

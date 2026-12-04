@@ -13,6 +13,8 @@ import { CloseChat } from "@/components/ChatActions";
 import { AdminChatInfo, AdminChatPanel, clientAccessProblem } from "@/components/AdminChatPanel";
 import { ChatHeader } from "@/components/ChatHeader";
 import { dogPage, hubspotDeal } from "@/lib/todo";
+import { openCaseOfDeal } from "@/lib/cases";
+import { caseLabel, caseTone } from "@/lib/caseRules";
 
 export const maxDuration = 60; // closing a chat saves to Drive and emails the client
 
@@ -25,10 +27,11 @@ export default async function AdminChat({ params }: { params: { id: string } }) 
   // The dog(s) this chat is about: one link per dog to its dog page
   const { data: dogs } = isDemo() ? { data: [] } : await serviceClient().from("bookings").select("id, dog_name, status").or(/^\d+$/.test(chat.deal_key) ? `hubspot_deal_id.eq.${chat.deal_key}` : `id.eq.${chat.deal_key}`).order("start_date");
   const deal = hubspotDeal(chat.deal_key);
+  const kase = isDemo() ? null : await openCaseOfDeal(chat.deal_key).catch(() => null);
   return (
     <>
       <ChatHeader backHref="/a/chats" title={chat.title || "Dog"} attention={clientAccessProblem(chat)} openAtStart={!!clientAccessProblem(chat)}
-        subtitle={<>{chat.client_name || "?"} · {chat.trainer_id ? <Link prefetch={false} className="underline" href={`/a/trainers/${chat.trainer_id}`}>{chat.trainer_name}</Link> : "no trainer"}{chat.quiet_at ? " · quiet" : ""}</>}
+        subtitle={<>{chat.client_name || "?"} · {chat.trainer_id ? <Link prefetch={false} className="underline" href={`/a/trainers/${chat.trainer_id}`}>{chat.trainer_name}</Link> : "no trainer"}{chat.quiet_at ? " · quiet" : ""}{kase && <> · <Link prefetch={false} href={`/a/cases#c-${kase.ticket_id}`} className={`font-semibold underline ${caseTone(kase) === "heart" ? "text-heart" : "text-warn"}`}>{caseLabel(kase)}</Link></>}</>}
         info={
           <>
             <div className="flex flex-wrap items-center gap-1.5">

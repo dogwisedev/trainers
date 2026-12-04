@@ -10,7 +10,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "sh
 
 /** The team's update on a client's case: logged word for word on the HubSpot deal at once, with the actions picked.
  *  Replaces replying to the QA daily email. Admins. */
-export function CaseUpdate({ bookingId, updates }: { bookingId: string; updates: Upd[] }) {
+export function CaseUpdate({ bookingId, updates, onCase = false }: { bookingId: string; updates: Upd[]; onCase?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [text, setText] = useState(""), [forSean, setForSean] = useState(false);
@@ -23,7 +23,7 @@ export function CaseUpdate({ bookingId, updates }: { bookingId: string; updates:
   return (
     <section className="panel p-4">
       <h2 className="flex items-center gap-2 text-lead font-bold"><ClipboardList size={18} />Case update</h2>
-      <p className="mt-0.5 text-small text-ink-soft">What's happened on this client's case. It goes on the HubSpot deal as a note straight away, word for word, and into tomorrow's QA daily.</p>
+      <p className="mt-0.5 text-small text-ink-soft">What's happened on this client's case. It goes on the HubSpot deal as a note straight away, word for word, {onCase ? "on the open case's log, " : ""}and into tomorrow's QA daily.</p>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} className="field mt-3" placeholder="e.g. Payment plan agreed with Sean, first instalment in, extension confirmed" />
       <div className="mt-2 flex flex-wrap gap-1.5">
         {([["", "No action"], ["ticket", "Close the ticket"], ["declined", "Follow-up declined"], ["session", "Session booked"]] as const).map(([k, l]) => (
